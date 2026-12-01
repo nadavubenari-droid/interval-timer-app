@@ -616,7 +616,7 @@ public class TimerService extends Service {
                     Icon.createWithResource(this, R.drawable.ic_stat),
                     getString(rg ? R.string.next : p ? R.string.resume : R.string.pause),
                     svcPi(rg ? A_SKIP : A_TOGGLE, rg ? 3 : 1)).build());
-            if (!rg) {
+            if (!rg && !p) { // paused: only "back to workout"
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat),
                         getString(R.string.next), svcPi(A_SKIP, 2)).build());

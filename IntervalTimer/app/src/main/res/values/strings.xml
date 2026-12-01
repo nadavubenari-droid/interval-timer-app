@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">טיימר אימון</string>
     <string name="pause">השהה</string>
-    <string name="resume">המשך</string>
+    <string name="resume">▶ חזור לאימון</string>
     <string name="skip">דלג</string>
     <string name="log_reps">חזרות</string>
     <string name="log_rir">RIR</string>

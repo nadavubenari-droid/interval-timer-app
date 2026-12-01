@@ -790,7 +790,7 @@ function drawRun(st) {
     </div>
     <div class="pause-note ${st.paused ? '' : 'hidden'}" id="pn"></div>
     ${tgt}
-    ${st.ringing ? `<button class="btn pri full next-big" onclick="N.skip()">הבא ${ICON.skip.replace('<svg', '<svg width="22" height="22"')}</button>
+    ${st.paused ? `<button class="btn pri full next-big" style="animation:none" onclick="togglePause()">${ICON.play.replace('<svg', '<svg width="22" height="22"')} חזור לאימון</button>` : st.ringing ? `<button class="btn pri full next-big" onclick="N.skip()">הבא ${ICON.skip.replace('<svg', '<svg width="22" height="22"')}</button>
       ${isRest ? `<button class="btn full sm" style="margin-bottom:16px" onclick="N.addTime(30)">עוד 30 שניות</button>` : ''}` : `
     <div class="ctrls">
       ${isRest && st.durMs > 0 ? `<button class="cbtn" onclick="N.addTime(-15)"><span class="num">−15</span></button>` : '<span style="width:60px"></span>'}
