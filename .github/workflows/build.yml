@@ -1,0 +1,49 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unzip project (if uploaded as zip)
+        run: |
+          if [ -f IntervalTimer.zip ]; then unzip -o -q IntervalTimer.zip -d . ; fi
+          ls -la
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Build APK
+        run: gradle -p IntervalTimer assembleRelease --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IntervalTimer-apk
+          path: IntervalTimer/app/build/outputs/apk/release/*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Interval Timer ${{ github.run_number }}
+          files: IntervalTimer/app/build/outputs/apk/release/app-release.apk
+          make_latest: true
