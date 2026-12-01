@@ -16,7 +16,8 @@ const kgStr = (v) => (v == null || v === '' || isNaN(v) ? '—' : String(Math.ro
 const topRep = (r) => { const m = String(r).match(/\d+/g); return m ? +m[m.length - 1] : 10; };
 const dur = (min, sec) => (min ? min + ' דק׳' : '') + (min && sec ? ' ' : '') + (sec ? sec + ' שנ׳' : '');
 function human(sec) { sec = Math.round(sec); if (sec < 60) return sec + ' שנ׳'; const m = Math.floor(sec / 60), s = sec % 60; return dur(m, s); }
-function dateStr(ts) { const d = new Date(ts); return d.toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric' }) + ' · ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); }
+function dateStr(ts) { const d = new Date(ts); return d.toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', year: '2-digit' }) + ' · ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); }
+function fullDate(ts) { const d = new Date(ts); return d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); }
 
 const ICON = {
   gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
@@ -598,7 +599,7 @@ function targetReps(p) { const e = S.ex[p.ex]; return p.set < 0 ? e.warmup.reps 
 function ensureLog(i) {
   const p = S.plan[i];
   if (!p || p.kind === 'rest') return null;
-  if (!S.logs[i]) { S.logs[i] = { kg: plannedKg(p), reps: topRep(targetReps(p)), rir: p.kind === 'warm' ? null : 2 }; saveSession(); }
+  if (!S.logs[i]) { S.logs[i] = { reps: null, rir: null, t: 0 }; saveSession(); }
   return S.logs[i];
 }
 
@@ -614,6 +615,7 @@ function tickRun() {
     else { stopLoop(); go('home'); }
     return;
   }
+  mergeNativeLogs(st);
   if (st.idx !== lastIdx || st.paused !== lastPaused || !!st.ringing !== lastRing) { lastIdx = st.idx; lastPaused = st.paused; lastRing = !!st.ringing; drawRun(st); }
   updRun(st);
 }
@@ -688,23 +690,35 @@ function updRun(st) {
 function togglePause() { const st = nState(); if (st.paused) N.resume(); else N.pause(); setTimeout(tickRun, 60); }
 
 function logCard(i, log, title) {
-  const isWarm = S.plan[i].kind === 'warm';
-  const rir = isWarm ? '' : `<div class="set-line" style="display:block"><div class="lab" style="margin-bottom:8px">RIR · חזרות ברזרבה</div>
-    <div class="rir">${[0, 1, 2, 3, 4, 5].map((r) => `<button class="${log.rir === r ? 'sel' : ''}" onclick="setLog(${i},'rir',${r},this)">${r === 5 ? '5+' : r}</button>`).join('')}</div></div>`;
+  const v = (x) => (x == null ? '' : x);
   return `<div class="card" id="log-${i}"><div class="ctitle">${esc(title)}</div>
-    <div class="set-line"><div class="lab">חזרות שביצעתי<small>יעד ${esc(targetReps(S.plan[i]))}</small></div>${stepper(`(d)=>logStep(${i},'reps',d)`, null, `<span id="lr-${i}">${log.reps ?? '—'}</span>`)}</div>
-    <div class="set-line"><div class="lab">משקל שביצעתי<small>ק״ג</small></div>${stepper(`(d)=>logStep(${i},'kg',d)`, null, `<span id="lk-${i}">${kgStr(log.kg)}</span>`)}</div>
-    ${rir}</div>`;
+    <div class="log-grid">
+      <label class="lf"><span>חזרות שביצעתי</span><input id="lr-${i}" inputmode="numeric" placeholder="יעד ${esc(targetReps(S.plan[i]))}" value="${v(log.reps)}" oninput="setLog(${i},'reps',this.value)"></label>
+      <label class="lf"><span>RIR</span><input id="li-${i}" inputmode="numeric" placeholder="0–5" value="${v(log.rir)}" oninput="setLog(${i},'rir',this.value)"></label>
+    </div></div>`;
 }
-function logStep(i, k, d) {
+function setLog(i, k, raw) {
   const l = S.logs[i]; if (!l) return;
-  if (k === 'reps') { l.reps = Math.max(0, (l.reps || 0) + d); $('#lr-' + i).textContent = l.reps; }
-  else { l.kg = Math.max(0, Math.round(((l.kg || 0) + d * 2.5) * 100) / 100); $('#lk-' + i).textContent = kgStr(l.kg); }
+  const d = String(raw).replace(/[^0-9]/g, '');
+  l[k] = d === '' ? null : (k === 'rir' ? Math.min(5, +d) : +d);
+  l.t = Date.now();
   saveSession();
 }
-function setLog(i, k, v, btn) {
-  S.logs[i][k] = v; saveSession();
-  btn.parentNode.querySelectorAll('button').forEach((b) => b.classList.remove('sel')); btn.classList.add('sel');
+/* values typed into the notification during the rest */
+function mergeNativeLogs(st) {
+  if (!st.nlogs || !S) return;
+  let changed = false;
+  for (const k of Object.keys(st.nlogs)) {
+    const e = st.nlogs[k], l = S.logs[k] || (S.logs[k] = { reps: null, rir: null, t: 0 });
+    if ((e.t || 0) <= (l.nt || 0)) continue;
+    if (e.reps != null) l.reps = e.reps;
+    if (e.rir != null) l.rir = e.rir;
+    l.nt = e.t; changed = true;
+    const ri = $('#lr-' + k), ii = $('#li-' + k);
+    if (ri && document.activeElement !== ri) ri.value = l.reps ?? '';
+    if (ii && document.activeElement !== ii) ii.value = l.rir ?? '';
+  }
+  if (changed) saveSession();
 }
 function nextKg(i, d) {
   const p = S.plan[i]; const k = S.kg[p.ex];
@@ -753,7 +767,7 @@ function finalize() {
     const done = !!(r && r[0]);
     exercises[p.ex].rows.push({
       set: p.set < 0 ? 'ח' : String(p.set + 1), warm: p.kind === 'warm', skip: !done,
-      kg: done ? log.kg ?? plannedKg(p) : null, reps: done ? log.reps ?? null : null, rir: done ? log.rir ?? null : null,
+      kg: done ? plannedKg(p) : null, reps: done ? log.reps ?? null : null, rir: done ? log.rir ?? null : null,
       dur: durOf(i), rest: next && next.kind === 'rest' ? durOf(i + 1) : null,
     });
   });
@@ -786,7 +800,7 @@ function vReport() {
     e.rows.map((r) => `<tr class="${r.warm ? 'warm' : ''} ${r.skip ? 'skip' : ''}"><td>${r.set}</td><td>${kgStr(r.kg)}</td><td>${r.reps ?? '—'}</td><td>${r.rir == null ? '—' : r.rir === 5 ? '5+' : r.rir}</td><td>${fmtMs(r.dur)}</td><td>${r.rest == null ? '—' : fmtMs(r.rest)}</td></tr>`).join('')).join('');
   return `<div class="page">
     ${hdr(h.name, "go('home')", `<button class="ib" onclick="shareReport('${h.id}')">${ICON.share}</button>`)}
-    <p class="mut small" style="margin:-8px 4px 14px">${dateStr(h.start)}</p>
+    <p class="mut" style="margin:-8px 4px 14px">${fullDate(h.start)}</p>
     <div class="sum">
       <div><b class="num">${mmss((h.end - h.start) / 1000)}</b><span>משך כולל</span></div>
       <div><b class="num">${sets}</b><span>סטים</span></div>
@@ -804,7 +818,7 @@ function vReport() {
 }
 function shareReport(id) {
   const h = DB.history.find((x) => x.id === id);
-  let t = `${h.name} · ${dateStr(h.start)}\nמשך: ${mmss((h.end - h.start) / 1000)}\n`;
+  let t = `${h.name} · ${fullDate(h.start)}\nמשך: ${mmss((h.end - h.start) / 1000)}\n`;
   h.exercises.forEach((e) => {
     if (!e.rows.length) return;
     t += `\n${e.name} (${e.reps})\n`;

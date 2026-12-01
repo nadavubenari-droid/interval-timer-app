@@ -49,6 +49,7 @@ public class TimerService extends Service {
     public static final String A_ADD = "it.ADD";
     public static final String A_STOP = "it.STOP";
     public static final String A_TEST = "it.TEST";
+    public static final String A_LOG = "it.LOG";
 
     private static final String CH_LIVE = "live_timer";
     private static final String CH_DONE = "workout_done";
@@ -69,6 +70,8 @@ public class TimerService extends Service {
     private static final long MAX_RING = 10 * 60 * 1000L;
     private static long phaseStart, phaseDur, pausedAccum, pauseStart;
     private static long[] recStart = new long[0], recEnd = new long[0], recPaused = new long[0];
+    /** reps / RIR typed into the notification during a rest: { "phaseIdx": {"reps":8,"rir":2,"t":ms} } */
+    private static JSONObject nlogs = new JSONObject();
 
     // ---- service-only ----
     private Handler h;
@@ -157,6 +160,9 @@ public class TimerService extends Service {
                     }
                 }
                 break;
+            case A_LOG:
+                logFromNotification(it);
+                break;
             case A_ADD:
                 addTime(it.getIntExtra("sec", 0));
                 break;
@@ -227,6 +233,7 @@ public class TimerService extends Service {
             recStart = new long[n];
             recEnd = new long[n];
             recPaused = new long[n];
+            nlogs = new JSONObject();
             running = n > 0;
             finished = false;
             paused = false;
@@ -451,6 +458,7 @@ public class TimerService extends Service {
                     r.put(x);
                 }
                 o.put("records", r);
+                o.put("nlogs", nlogs);
                 return o.toString();
             } catch (JSONException e) {
                 return "{}";
@@ -551,6 +559,8 @@ public class TimerService extends Service {
             over = rg ? now - ringStart : 0;
         }
         if (title.isEmpty()) title = getString(R.string.app_name);
+        int logTarget = restLogTarget();
+        String logged = loggedText(logTarget);
 
         String time;
         String crit;
@@ -573,6 +583,7 @@ public class TimerService extends Service {
                 : p
                 ? getString(R.string.paused) + DOT + label + DOT + getString(R.string.auto_resume) + " " + time
                 : label + DOT + time;
+        if (logged != null) text = text + DOT + logged;
 
         Notification.Builder b = new Notification.Builder(this, CH_LIVE)
                 .setSmallIcon(R.drawable.ic_stat)
@@ -582,15 +593,24 @@ public class TimerService extends Service {
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setContentIntent(openPi())
-                .addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(this, R.drawable.ic_stat),
-                        getString(rg ? R.string.next : p ? R.string.resume : R.string.pause),
-                        svcPi(rg ? A_SKIP : A_TOGGLE, rg ? 3 : 1)).build());
-        if (!rg) {
+                .setContentIntent(openPi());
+        if (logTarget >= 0 && !p) {
+            // rest: type reps / RIR right in the notification, then Next
+            b.addAction(logAction("reps", R.string.log_reps, logTarget, 20));
+            b.addAction(logAction("rir", R.string.log_rir, logTarget, 21));
             b.addAction(new Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_stat),
                     getString(R.string.next), svcPi(A_SKIP, 2)).build());
+        } else {
+            b.addAction(new Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_stat),
+                    getString(rg ? R.string.next : p ? R.string.resume : R.string.pause),
+                    svcPi(rg ? A_SKIP : A_TOGGLE, rg ? 3 : 1)).build());
+            if (!rg) {
+                b.addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_stat),
+                        getString(R.string.next), svcPi(A_SKIP, 2)).build());
+            }
         }
 
         if (rg) {
@@ -615,6 +635,73 @@ public class TimerService extends Service {
         ex.putBundle("miui.focus.pics", pics);
         b.addExtras(ex);
         return b.build();
+    }
+
+    /** During a rest: index of the set that just ended (to log), otherwise -1. */
+    private static int restLogTarget() {
+        synchronized (L) {
+            if (!running || idx < 1 || idx >= plan.length()) return -1;
+            JSONObject cur = plan.optJSONObject(idx), prev = plan.optJSONObject(idx - 1);
+            if (cur == null || prev == null) return -1;
+            if (!"rest".equals(cur.optString("kind")) || "rest".equals(prev.optString("kind"))) return -1;
+            return idx - 1;
+        }
+    }
+
+    private String loggedText(int target) {
+        if (target < 0) return null;
+        JSONObject e;
+        synchronized (L) { e = nlogs.optJSONObject(String.valueOf(target)); }
+        if (e == null) return null;
+        StringBuilder sb = new StringBuilder();
+        if (e.has("reps")) sb.append(e.optInt("reps")).append(" ").append(getString(R.string.log_reps));
+        if (e.has("rir")) {
+            if (sb.length() > 0) sb.append(", ");
+            int r = e.optInt("rir");
+            sb.append("RIR ").append(r >= 5 ? "5+" : String.valueOf(r));
+        }
+        return sb.length() > 0 ? "\u2713 " + sb : null;
+    }
+
+    private Notification.Action logAction(String field, int labelRes, int target, int req) {
+        Intent it = new Intent(this, TimerService.class).setAction(A_LOG)
+                .putExtra("field", field).putExtra("target", target);
+        PendingIntent pi = PendingIntent.getService(this, req, it,
+                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        android.app.RemoteInput ri = new android.app.RemoteInput.Builder("val")
+                .setLabel(getString(labelRes))
+                .build();
+        return new Notification.Action.Builder(
+                Icon.createWithResource(this, R.drawable.ic_stat), getString(labelRes), pi)
+                .addRemoteInput(ri)
+                .setAllowGeneratedReplies(false)
+                .build();
+    }
+
+    private void logFromNotification(Intent it) {
+        Bundle r = android.app.RemoteInput.getResultsFromIntent(it);
+        String field = it.getStringExtra("field");
+        int target = it.getIntExtra("target", -1);
+        if (r != null && field != null && target >= 0) {
+            CharSequence v = r.getCharSequence("val");
+            String digits = v == null ? "" : v.toString().replaceAll("[^0-9]", "");
+            if (!digits.isEmpty()) {
+                try {
+                    int n = Integer.parseInt(digits.length() > 3 ? digits.substring(0, 3) : digits);
+                    if ("rir".equals(field)) n = Math.min(n, 5);
+                    synchronized (L) {
+                        JSONObject e = nlogs.optJSONObject(String.valueOf(target));
+                        if (e == null) { e = new JSONObject(); nlogs.put(String.valueOf(target), e); }
+                        e.put(field, n);
+                        e.put("t", System.currentTimeMillis());
+                    }
+                    persistState();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if (isRunning()) postNotif(); // refresh so the reply box closes and shows what was logged
+        else stopSelf();
     }
 
     private static String focusJson(String title, String label, String time, String crit, boolean p) {

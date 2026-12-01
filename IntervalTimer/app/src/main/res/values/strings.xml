@@ -4,6 +4,8 @@
     <string name="pause">השהה</string>
     <string name="resume">המשך</string>
     <string name="skip">דלג</string>
+    <string name="log_reps">חזרות</string>
+    <string name="log_rir">RIR</string>
     <string name="next">הבא ▸</string>
     <string name="time_up">⏰ הזמן נגמר</string>
     <string name="press_next">לחץ הבא</string>
