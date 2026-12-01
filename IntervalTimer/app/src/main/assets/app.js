@@ -505,7 +505,18 @@ function vExercise() {
   </div>`;
 }
 function exSet(k, v, quiet) { curEx()[k] = v; save(); if (!quiet) render(); }
-function exWarm(k, v, quiet) { curEx().warmup[k] = v; save(); if (!quiet) render(); }
+/* warm-up: remember the last values you set, and use them when adding a warm-up to another exercise */
+function exWarm(k, v, quiet) {
+  const w = curEx().warmup;
+  if (k === 'on' && v && !w.touched && DB.settings.lastWarm) {
+    const L = DB.settings.lastWarm;
+    w.reps = L.reps; w.work = L.work; w.rest = L.rest;
+  }
+  w[k] = v;
+  if (k !== 'on') { w.touched = true; DB.settings.lastWarm = { reps: w.reps, work: w.work, rest: w.rest }; }
+  else if (v && !DB.settings.lastWarm) DB.settings.lastWarm = { reps: w.reps, work: w.work, rest: w.rest };
+  save(); if (!quiet) render();
+}
 function exSets(d) { const e = curEx(); e.sets = Math.min(10, Math.max(1, e.sets + d)); e.restPerSet = e.restPerSet.slice(0, e.sets - 1); save(); render(); }
 function exWork(d) { const e = curEx(); e.work = Math.max(0, e.work + d * 5); save(); render(); }
 function exRest(d) { const e = curEx(); e.rest = Math.max(0, e.rest + d * 15); save(); render(); }
