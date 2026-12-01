@@ -811,16 +811,19 @@ function updRun(st) {
   const tm = $('#tm'); if (!tm) return;
   const fg = $('#fg'); const sub = $('#sub');
   const C = 282.74;
-  if (RD && st.durMs > 0) { st = Object.assign({}, st, { ringing: false, remainingMs: RD.rem, durMs: Math.max(st.durMs, RD.rem) }); RD.dur = st.durMs; }
-  placeKnob(st);
+  if (RD && st.durMs > 0) st = Object.assign({}, st, { ringing: false, remainingMs: RD.rem });
   if (st.ringing) {
     tm.textContent = '+' + fmtMs(st.overMs);
     fg.style.strokeDashoffset = '0';
     sub.textContent = 'הזמן נגמר · לחץ הבא';
+    placeKnob(0);
   } else if (st.durMs > 0) {
-    tm.textContent = fmtCount(st.remainingMs);
-    fg.style.strokeDashoffset = String(C * (1 - Math.max(0, st.remainingMs) / st.durMs));
-    sub.textContent = 'מתוך ' + mmss(st.durMs / 1000);
+    // the ring is measured against the planned time (or the time left, when you dragged past it)
+    const rem = Math.max(0, st.remainingMs), D = RD ? Math.max(RD.scale, rem) : Math.max(planMs(st), rem), f = RD ? (RD.turns > 0 ? 1 : RD.f) : rem / D;
+    tm.textContent = fmtCount(rem);
+    fg.style.strokeDashoffset = String(C * (1 - (RD ? f : rem / D)));
+    placeKnob(RD ? (RD.turns > 0 ? RD.f : RD.f) : rem / D);
+    sub.textContent = RD && RD.turns > 0 ? 'סיבוב ' + (RD.turns + 1) : 'מתוך ' + mmss(D / 1000);
   } else {
     tm.textContent = fmtMs(st.elapsedMs);
     fg.style.strokeDashoffset = '0';
@@ -830,29 +833,38 @@ function updRun(st) {
   if (st.paused) { pn.classList.remove('hidden'); pn.textContent = 'מושהה · ' + fmtMs(st.pausedForMs); }
   else pn.classList.add('hidden');
 }
-/* drag the end of the ring around the circle to change the time left (also while paused); one full turn = the whole timer */
+/* drag the ring's end around the circle to set the time left (also while paused). The finger's angle IS the time:
+   the whole circle = the planned timer, and going round again adds more. Works with the finger off the ring too.
+   While dragging, the countdown on screen is frozen at the dragged value, so the ring doesn't move under the finger. */
 let RD = null;
 const TAU = Math.PI * 2;
+function planMs(st) { const p = S && S.plan && S.plan[st.idx]; return p && p.dur > 0 ? p.dur * 1000 : st.durMs; }
 function ringFrac(e) {
   const b = $('#ring').getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
   return { f: (((TAU - Math.atan2(dx, -dy)) % TAU) + TAU) % TAU / TAU, d: Math.hypot(dx, dy) / b.width }; // counter-clockwise from the top, like the ring
 }
 function ringDown(e) {
   const st = nState(); if (!st.running || !(st.durMs > 0)) return;
-  const p = ringFrac(e); if (p.d < 0.3 || p.d > 0.62) return; // only on the ring itself, not the time in the middle
+  const p = ringFrac(e); if (p.d < 0.22) return; // the time in the middle is not a handle
   e.preventDefault();
-  const rem0 = st.ringing ? 0 : Math.max(0, st.remainingMs);
-  RD = { f: p.f, rem: rem0, scale: st.durMs, sent: 0 };
+  try { e.target.setPointerCapture && e.target.setPointerCapture(e.pointerId); } catch (x) {}
+  const scale = planMs(st), cur = st.ringing ? 0 : Math.max(0, st.remainingMs);
+  RD = { f: p.f, turns: Math.floor(cur / scale), scale, rem: cur, sent: 0 };
+  if (RD.turns > 0 && p.f * scale + RD.turns * scale > cur + scale / 2) RD.turns--;   // stay on the turn you are on
   $('#ring').classList.add('dragging');
   window.addEventListener('pointermove', ringMove); window.addEventListener('pointerup', ringUp); window.addEventListener('pointercancel', ringUp);
   ringMove(e);
 }
 function ringMove(e) {
   if (!RD) return;
-  const p = ringFrac(e); let d = p.f - RD.f; if (d > 0.5) d -= 1; if (d < -0.5) d += 1; RD.f = p.f;
-  RD.rem = Math.max(1000, Math.round((RD.rem + d * RD.scale) / 1000) * 1000);
+  e.preventDefault && e.preventDefault();
+  const p = ringFrac(e);
+  if (RD.f > 0.75 && p.f < 0.25) RD.turns++;          // passed the top going round (more time)
+  else if (RD.f < 0.25 && p.f > 0.75) RD.turns--;     // passed the top going back (less time)
+  if (RD.turns < 0) { RD.turns = 0; RD.f = 0; RD.rem = 1000; }
+  else { RD.f = p.f; RD.rem = Math.max(1000, Math.round(((RD.turns + p.f) * RD.scale) / 1000) * 1000); }
   updRun(nState());
-  if (Date.now() - RD.sent > 150) { RD.sent = Date.now(); try { N.setRemaining(RD.rem); } catch (x) {} }
+  if (Date.now() - RD.sent > 200) { RD.sent = Date.now(); try { N.setRemaining(RD.rem); } catch (x) {} }
 }
 function ringUp() {
   if (!RD) return;
@@ -861,10 +873,10 @@ function ringUp() {
   window.removeEventListener('pointermove', ringMove); window.removeEventListener('pointerup', ringUp); window.removeEventListener('pointercancel', ringUp);
   setTimeout(tickRun, 80);
 }
-function placeKnob(st) {
+function placeKnob(f) {
   const k = $('#knob'); if (!k) return;
   if (RD) $('#ring').classList.add('dragging');
-  const f = st.ringing ? 0 : Math.min(1, Math.max(0, st.remainingMs) / st.durMs), a = f * TAU;
+  const a = Math.min(1, Math.max(0, f)) * TAU;
   k.style.left = (50 - 45 * Math.sin(a)) + '%'; k.style.top = (50 - 45 * Math.cos(a)) + '%';
 }
 function togglePause() { const st = nState(); if (st.paused) N.resume(); else N.pause(); setTimeout(tickRun, 60); }
