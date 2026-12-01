@@ -10,8 +10,8 @@ android {
         applicationId 'com.nadav.intervaltimer'
         minSdk 31
         targetSdk 36
-        versionCode 13
-        versionName "1.8.1"
+        versionCode 14
+        versionName "1.9"
     }
 
     signingConfigs {
@@ -35,8 +35,17 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    packaging {
+        resources { excludes += ['META-INF/*.kotlin_module'] }
+    }
+
     lint {
         checkReleaseBuilds false
         abortOnError false
     }
+}
+
+dependencies {
+    // on-device text recognition (offline) for reading weights from screenshots
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
 }

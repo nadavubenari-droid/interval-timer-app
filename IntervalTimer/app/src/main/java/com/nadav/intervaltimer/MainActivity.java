@@ -29,6 +29,7 @@ public class MainActivity extends Activity {
     private static final int REQ_RINGTONE = 77;
     private static final int REQ_EXPORT = 78;
     private static final int REQ_IMPORT = 79;
+    private static final int REQ_SHOT = 80;
     private String pendingExport = null;
     private String pickSlot = "Work";
 
@@ -103,6 +104,14 @@ public class MainActivity extends Activity {
             }
             pendingExport = null;
             web.evaluateJavascript("window.onExportDone && window.onExportDone(" + ok + "," + (resultCode == RESULT_OK) + ")", null);
+            return;
+        }
+        if (requestCode == REQ_SHOT) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                web.evaluateJavascript("window.onOcr && window.onOcr(null, true)", null);
+                return;
+            }
+            runOcr(data.getData());
             return;
         }
         if (requestCode == REQ_IMPORT) {
@@ -236,6 +245,19 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void pickScreenshot() {
+            runOnUiThread(() -> {
+                Intent it;
+                if (Build.VERSION.SDK_INT >= 33) {
+                    it = new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+                } else {
+                    it = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                }
+                try { startActivityForResult(it, REQ_SHOT); } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
         public void importFile() {
             runOnUiThread(() -> {
                 Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -355,6 +377,44 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void openAppInfo() {
             runOnUiThread(MainActivity.this::openAppSettings);
+        }
+    }
+
+    /** Reads all text + positions from an image with ML Kit (offline) and hands them to the web UI. */
+    private void runOcr(Uri u) {
+        try {
+            final com.google.mlkit.vision.common.InputImage img =
+                    com.google.mlkit.vision.common.InputImage.fromFilePath(this, u);
+            com.google.mlkit.vision.text.TextRecognizer rec = com.google.mlkit.vision.text.TextRecognition.getClient(
+                    com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+            rec.process(img)
+                    .addOnSuccessListener(text -> {
+                        String json = "null";
+                        try {
+                            org.json.JSONArray arr = new org.json.JSONArray();
+                            for (com.google.mlkit.vision.text.Text.TextBlock b : text.getTextBlocks()) {
+                                for (com.google.mlkit.vision.text.Text.Line l : b.getLines()) {
+                                    for (com.google.mlkit.vision.text.Text.Element e : l.getElements()) {
+                                        android.graphics.Rect r = e.getBoundingBox();
+                                        if (r == null) continue;
+                                        arr.put(new JSONObject().put("t", e.getText())
+                                                .put("l", r.left).put("t0", r.top).put("r", r.right).put("b", r.bottom));
+                                    }
+                                }
+                            }
+                            json = new JSONObject().put("w", img.getWidth()).put("h", img.getHeight())
+                                    .put("els", arr).toString();
+                        } catch (Exception ignored) {
+                        }
+                        web.evaluateJavascript("window.onOcr && window.onOcr(" + JSONObject.quote(json) + ")", null);
+                        rec.close();
+                    })
+                    .addOnFailureListener(e -> {
+                        web.evaluateJavascript("window.onOcr && window.onOcr(null)", null);
+                        rec.close();
+                    });
+        } catch (Exception e) {
+            web.evaluateJavascript("window.onOcr && window.onOcr(null)", null);
         }
     }
 

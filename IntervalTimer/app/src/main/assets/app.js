@@ -554,7 +554,8 @@ function vPrep() {
   }).join('');
   return `<div class="page">
     ${hdr('משקלים · ' + w.name, "go('home')")}
-    <p class="mut small" style="margin:-6px 4px 14px">בק״ג. שינוי בסט 1 מעדכן גם סטים זהים אחריו. נשמר אוטומטית לפעם הבאה.</p>
+    <p class="mut small" style="margin:-6px 4px 10px">בק״ג. שינוי בסט 1 מעדכן גם סטים זהים אחריו. נשמר אוטומטית לפעם הבאה.</p>
+    <button class="btn full sm" style="margin-bottom:14px" onclick="importShot()">📷 ייבוא משקלים מצילום מסך</button>
     ${w.exercises.length ? cards : '<div class="empty">אין תרגילים באימון</div>'}
   </div>
   <div class="bottom"><button class="btn pri full" onclick="startWorkout()" ${w.exercises.length ? '' : 'disabled'}>${ICON.play.replace('<svg', '<svg width="18" height="18"')} התחל אימון</button></div>`;
@@ -584,6 +585,138 @@ function startWorkout() {
   N.start(JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind }))));
   N.keepScreenOn(true);
   setTimeout(() => go('run'), 120);
+}
+
+/* ==== OCR -> weights parser (BEGIN) ==== */
+function ocrParse(o) {
+  const W = o.w || 1;
+  const els = (o.els || []).map((e) => ({
+    t: String(e.t).trim().replace(/,/g, '.').replace(/[–—]/g, '-'),
+    cx: (e.l + e.r) / 2, cy: (e.t0 + e.b) / 2, h: Math.max(1, e.b - e.t0), r: e.r,
+  })).filter((e) => e.t);
+  // spreadsheet row numbers on the far left edge
+  const isRowNo = (e) => e.r < W * 0.08 && /^\d{1,3}$/.test(e.t);
+  const toks = els.filter((e) => !isRowNo(e));
+  // group into rows
+  toks.sort((a, b) => a.cy - b.cy);
+  const hs = toks.map((e) => e.h).sort((a, b) => a - b);
+  const mh = hs.length ? hs[Math.floor(hs.length / 2)] : 20;
+  const rows = [];
+  for (const e of toks) {
+    const row = rows[rows.length - 1];
+    if (row && Math.abs(e.cy - row.cy) < mh * 0.6) { row.items.push(e); row.cy = (row.cy * (row.items.length - 1) + e.cy) / row.items.length; }
+    else rows.push({ cy: e.cy, items: [e] });
+  }
+  const RANGE = /^(\d{1,2})-(\d{1,2})$/;
+  const NUM = /^\d{1,3}(\.\d{1,2})?$/;
+  const blocks = [];
+  let cur = null;
+  for (const row of rows) {
+    const items = row.items.slice().sort((a, b) => b.cx - a.cx); // right-to-left (Hebrew layout)
+    const rng = items.find((e) => RANGE.test(e.t));
+    const nums = items.filter((e) => e !== rng && NUM.test(e.t) && !e.t.includes(':')).map((e) => ({ v: parseFloat(e.t), cx: e.cx, int: /^\d+$/.test(e.t) }));
+    const hasTime = items.some((e) => /^\d{1,2}:\d{2}$/.test(e.t));
+    if (rng) { cur = { range: rng.t, rngX: rng.cx, rowNums: nums.filter((n) => n.cx < rng.cx), sets: [] }; blocks.push(cur); continue; }
+    if (hasTime) { if (cur && nums.length >= 1) cur.sets.push(nums); continue; }
+    // a row with words but no times = an exercise header without a rep range (e.g. "15")
+    const words = items.filter((e) => !NUM.test(e.t) && /[^\d\s.:\-]{2,}/.test(e.t));
+    if (words.length) { cur = { range: null, rowNums: [], sets: [] }; blocks.push(cur); }
+  }
+  for (const b of blocks) {
+    b.weights = []; b.warm = null;
+    if (b.sets.length) {
+      // report style: find the kg column from complete rows (set, kg, reps, rir)
+      const full = b.sets.filter((r) => r.length >= 4);
+      const all = blocks.flatMap((x) => x.sets.filter((r) => r.length >= 4));
+      const src = full.length ? full : all;
+      const xs = src.map((r) => r[1].cx).sort((a, c) => a - c);
+      const kgX = xs.length ? xs[Math.floor(xs.length / 2)] : null;
+      const setXs = src.map((r) => r[0].cx).sort((a, c) => a - c);
+      const setX = setXs.length ? setXs[Math.floor(setXs.length / 2)] : null;
+      for (const r of b.sets) {
+        let kg = null;
+        if (kgX != null) { const c = r.find((n) => Math.abs(n.cx - kgX) < W * 0.06); if (c) kg = c.v; }
+        else if (r.length >= 2) kg = r[1].v;
+        const isSet = setX != null ? r.some((n) => n.int && n.v >= 1 && n.v <= 10 && Math.abs(n.cx - setX) < W * 0.05) : (r[0].int && r[0].v <= 10);
+        if (isSet) b.weights.push(kg); else b.warm = kg;
+      }
+    } else if (b.rowNums.length) {
+      // sheet style: [sets, w1, w2, ...] right-to-left after the rep range
+      let n = b.rowNums.slice();
+      if (n[0].int && n[0].v >= 1 && n[0].v <= 10) n = n.slice(1);
+      b.weights = n.map((x) => x.v).filter((v) => v > 0 && v <= 500);
+    }
+  }
+  return blocks.map((b) => ({ range: b.range, weights: b.weights, warm: b.warm }));
+}
+function normRange(r) { return String(r || '').replace(/\s/g, '').replace(/[–—]/g, '-'); }
+/* align screenshot blocks to the workout's exercises in order; same rep range scores highest */
+function ocrMatch(blocks, exercises) {
+  blocks = blocks.filter((b) => b.weights.some((w) => w != null) || b.warm != null);
+  const n = exercises.length, m = blocks.length;
+  const sc = (e, b) => (b.range == null ? 1 : normRange(b.range) === normRange(e.reps) ? 3 : 0.4);
+  const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--)
+    dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1], sc(exercises[i], blocks[j]) + dp[i + 1][j + 1]);
+  const out = new Array(n).fill(null);
+  let i = 0, j = 0;
+  while (i < n && j < m) {
+    const pair = sc(exercises[i], blocks[j]) + dp[i + 1][j + 1];
+    if (pair >= dp[i + 1][j] && pair >= dp[i][j + 1] && pair > dp[i + 1][j + 1]) {
+      out[i] = Object.assign({ exact: blocks[j].range != null && normRange(blocks[j].range) === normRange(exercises[i].reps) }, blocks[j]); i++; j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+  }
+  return out;
+}
+/* ==== OCR -> weights parser (END) ==== */
+
+/* screenshot import on the weights screen */
+function importShot() {
+  if (!N.pickScreenshot) return toast('לא נתמך');
+  N.pickScreenshot();
+}
+window.onOcr = function (jsonStr, cancelled) {
+  if (cancelled) return;
+  let o = null; try { o = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr; } catch (e) {}
+  if (!o || !o.els) return toast('לא הצלחתי לקרוא את התמונה');
+  const w = W(view.wid); if (!w || view.name !== 'prep') return;
+  const match = ocrMatch(ocrParse(o), w.exercises);
+  if (!match.some((m) => m)) return toast('לא זוהו משקלים בתמונה');
+  view.ocr = match.map((m, i) => (m ? { on: true, weights: m.weights.slice(), warm: m.warm, exact: m.exact } : null));
+  ocrSheet();
+};
+function ocrSheet() {
+  const w = W(view.wid);
+  const rows = w.exercises.map((e, i) => {
+    const m = view.ocr[i];
+    if (!m) return `<div class="item"><span class="radio"></span><div class="grow"><div class="t">${esc(e.name)}</div><div class="s">לא זוהה</div></div></div>`;
+    const ws = m.weights.map((x) => kgStr(x)).join(' · ');
+    return `<button class="item" style="width:100%;text-align:right" onclick="view.ocr[${i}].on=!view.ocr[${i}].on;ocrSheet()">
+      <span class="radio ${m.on ? 'on' : ''}"></span><div class="grow"><div class="t">${esc(e.name)}</div>
+      <div class="s">${m.warm != null && e.warmup.on ? 'חימום ' + kgStr(m.warm) + ' · ' : ''}${ws || '—'} ק״ג${m.exact ? '' : ' · בדוק'}</div></div></button>`;
+  }).join('');
+  const md = $('#modal');
+  md.innerHTML = `<div class="sheet"><h3>משקלים מהצילום</h3><p class="small">בחר אילו להחיל. אפשר לתקן ידנית אחרי זה.</p>
+    <div class="list" style="max-height:55vh;overflow:auto">${rows}</div>
+    <div class="btns"><button class="btn pri" onclick="applyOcr()">החל</button><button class="btn" onclick="closeModal()">ביטול</button></div></div>`;
+  md.classList.remove('hidden');
+  md.onclick = (ev) => { if (ev.target === md) closeModal(); };
+}
+function applyOcr() {
+  const w = W(view.wid); let n = 0;
+  w.exercises.forEach((e, i) => {
+    const m = view.ocr[i]; if (!m || !m.on) return;
+    const k = view.kg[i]; const got = m.weights.filter((x) => x != null);
+    if (!got.length && m.warm == null) return;
+    for (let s = 0; s < k.sets.length; s++) {
+      const v = m.weights[s] != null ? m.weights[s] : got[got.length - 1];
+      if (v != null) k.sets[s] = String(v);
+    }
+    if (m.warm != null && e.warmup.on) k.warm = String(m.warm);
+    n++;
+  });
+  closeModal(); persistPrep(); render();
+  toast(n ? `עודכנו ${n} תרגילים ✓` : 'לא עודכן כלום');
 }
 
 /* ================= RUN ================= */
