@@ -66,6 +66,7 @@ function mockBridge() {
       if (st.ringing) { if (s > 0) { st.ringing = false; st.dur = el() + s * 1000; } return; }
       st.dur = Math.max(el() + 1000, st.dur + s * 1000);
     },
+    setRemaining(ms) { if (!st || !st.running || st.dur <= 0) return; st.ringing = false; st.dur = el() + Math.max(1000, ms); },
     stop() { if (st && st.running) { st.rec[st.idx][1] = now(); st.rec[st.idx][2] = st.pa; st.running = false; } },
     getState() {
       if (!st) return JSON.stringify({ running: false, finished: false, idx: -1, n: 0, records: [] });
@@ -792,7 +793,8 @@ function drawRun(st) {
     <div class="prog">${prog}</div>
     <div class="ex-name">${isRest && p.trans ? esc(p.next) : esc(e.name)}</div>
     <div class="ph-label ${cls}">${esc(p.label)}</div>
-    <div class="ring ${cls} ${st.paused ? 'paused' : ''} ${st.ringing ? 'ringing' : ''}" id="ring">
+    <div class="ring ${cls} ${st.paused ? 'paused' : ''} ${st.ringing ? 'ringing' : ''} ${st.durMs > 0 ? 'drag' : ''}" id="ring" onpointerdown="ringDown(event)">
+      ${st.durMs > 0 ? '<div class="knob" id="knob"></div>' : ''}
       <svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45" fill="none" stroke-width="5"/>
       <circle class="fg" id="fg" cx="50" cy="50" r="45" fill="none" stroke-width="5" stroke-dasharray="282.74" stroke-dashoffset="0"/></svg>
       <div class="c"><div class="time num" id="tm">0:00</div><div class="sub" id="sub"></div></div>
@@ -809,6 +811,8 @@ function updRun(st) {
   const tm = $('#tm'); if (!tm) return;
   const fg = $('#fg'); const sub = $('#sub');
   const C = 282.74;
+  if (RD && st.durMs > 0) { st = Object.assign({}, st, { ringing: false, remainingMs: RD.rem, durMs: Math.max(st.durMs, RD.rem) }); RD.dur = st.durMs; }
+  placeKnob(st);
   if (st.ringing) {
     tm.textContent = '+' + fmtMs(st.overMs);
     fg.style.strokeDashoffset = '0';
@@ -825,6 +829,43 @@ function updRun(st) {
   const pn = $('#pn');
   if (st.paused) { pn.classList.remove('hidden'); pn.textContent = 'מושהה · ' + fmtMs(st.pausedForMs); }
   else pn.classList.add('hidden');
+}
+/* drag the end of the ring around the circle to change the time left (also while paused); one full turn = the whole timer */
+let RD = null;
+const TAU = Math.PI * 2;
+function ringFrac(e) {
+  const b = $('#ring').getBoundingClientRect(), dx = e.clientX - (b.left + b.width / 2), dy = e.clientY - (b.top + b.height / 2);
+  return { f: (((TAU - Math.atan2(dx, -dy)) % TAU) + TAU) % TAU / TAU, d: Math.hypot(dx, dy) / b.width }; // counter-clockwise from the top, like the ring
+}
+function ringDown(e) {
+  const st = nState(); if (!st.running || !(st.durMs > 0)) return;
+  const p = ringFrac(e); if (p.d < 0.3 || p.d > 0.62) return; // only on the ring itself, not the time in the middle
+  e.preventDefault();
+  const rem0 = st.ringing ? 0 : Math.max(0, st.remainingMs);
+  RD = { f: p.f, rem: rem0, scale: st.durMs, sent: 0 };
+  $('#ring').classList.add('dragging');
+  window.addEventListener('pointermove', ringMove); window.addEventListener('pointerup', ringUp); window.addEventListener('pointercancel', ringUp);
+  ringMove(e);
+}
+function ringMove(e) {
+  if (!RD) return;
+  const p = ringFrac(e); let d = p.f - RD.f; if (d > 0.5) d -= 1; if (d < -0.5) d += 1; RD.f = p.f;
+  RD.rem = Math.max(1000, Math.round((RD.rem + d * RD.scale) / 1000) * 1000);
+  updRun(nState());
+  if (Date.now() - RD.sent > 150) { RD.sent = Date.now(); try { N.setRemaining(RD.rem); } catch (x) {} }
+}
+function ringUp() {
+  if (!RD) return;
+  try { N.setRemaining(RD.rem); } catch (x) {}
+  RD = null; const r = $('#ring'); if (r) r.classList.remove('dragging');
+  window.removeEventListener('pointermove', ringMove); window.removeEventListener('pointerup', ringUp); window.removeEventListener('pointercancel', ringUp);
+  setTimeout(tickRun, 80);
+}
+function placeKnob(st) {
+  const k = $('#knob'); if (!k) return;
+  if (RD) $('#ring').classList.add('dragging');
+  const f = st.ringing ? 0 : Math.min(1, Math.max(0, st.remainingMs) / st.durMs), a = f * TAU;
+  k.style.left = (50 - 45 * Math.sin(a)) + '%'; k.style.top = (50 - 45 * Math.cos(a)) + '%';
 }
 function togglePause() { const st = nState(); if (st.paused) N.resume(); else N.pause(); setTimeout(tickRun, 60); }
 

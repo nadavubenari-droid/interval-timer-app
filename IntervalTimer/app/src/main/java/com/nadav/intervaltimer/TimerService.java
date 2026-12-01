@@ -47,6 +47,7 @@ public class TimerService extends Service {
     public static final String A_TOGGLE = "it.TOGGLE";
     public static final String A_SKIP = "it.SKIP";
     public static final String A_ADD = "it.ADD";
+    public static final String A_SETREM = "it.SETREM";
     public static final String A_STOP = "it.STOP";
     public static final String A_TEST = "it.TEST";
     public static final String A_LOG = "it.LOG";
@@ -174,6 +175,9 @@ public class TimerService extends Service {
                 break;
             case A_ADD:
                 addTime(it.getIntExtra("sec", 0));
+                break;
+            case A_SETREM:
+                setRemaining(it.getLongExtra("ms", 0));
                 break;
             case A_STOP:
                 stopAll();
@@ -396,6 +400,22 @@ public class TimerService extends Service {
             } else {
                 phaseDur = Math.max(el + 1000, phaseDur + sec * 1000L);
             }
+            lastTick = -1;
+            lastNotifKey = Long.MIN_VALUE;
+        }
+        postNotif();
+    }
+
+    /** Dragging the ring in the app: the time left becomes ms (at least 1 s). Works while paused; ends a ringing timer's alarm. */
+    private void setRemaining(long ms) {
+        synchronized (L) {
+            if (!running || phaseDur <= 0) return;
+            long el = elapsed(SystemClock.elapsedRealtime());
+            if (ringing) {
+                stopRing();
+                releaseFocusSoon(200);
+            }
+            phaseDur = el + Math.max(1000L, ms);
             lastTick = -1;
             lastNotifKey = Long.MIN_VALUE;
         }

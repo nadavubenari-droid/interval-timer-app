@@ -178,6 +178,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void testBeep() { cmd(TimerService.A_TEST); }
 
         @JavascriptInterface
+        public void setRemaining(double ms) {
+            Intent it = new Intent(MainActivity.this, TimerService.class)
+                    .setAction(TimerService.A_SETREM).putExtra("ms", (long) ms);
+            try { startService(it); } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
         public void addTime(int sec) {
             Intent it = new Intent(MainActivity.this, TimerService.class)
                     .setAction(TimerService.A_ADD).putExtra("sec", sec);
