@@ -92,11 +92,14 @@ public class MainActivity extends Activity {
         if (requestCode == REQ_EXPORT) {
             boolean ok = false;
             if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingExport != null) {
-                try (java.io.OutputStream os = getContentResolver().openOutputStream(data.getData(), "wt")) {
-                    os.write(pendingExport.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    ok = true;
+                Uri u = data.getData();
+                try {
+                    getContentResolver().takePersistableUriPermission(u,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                 } catch (Exception ignored) {
                 }
+                ok = writeTo(u, pendingExport);
+                if (ok) getSharedPreferences("it", MODE_PRIVATE).edit().putString("backup_uri", u.toString()).apply();
             }
             pendingExport = null;
             web.evaluateJavascript("window.onExportDone && window.onExportDone(" + ok + "," + (resultCode == RESULT_OK) + ")", null);
@@ -182,6 +185,31 @@ public class MainActivity extends Activity {
                         .putExtra(Intent.EXTRA_TITLE, fileName);
                 try { startActivityForResult(it, REQ_EXPORT); } catch (Exception ignored) { }
             });
+        }
+
+        /** "" if no remembered file, otherwise its display name */
+        @JavascriptInterface
+        public String backupTarget() {
+            Uri u = savedBackupUri();
+            if (u == null) return "";
+            String n = displayName(u);
+            if (n == null) return ""; // file was deleted
+            return n;
+        }
+
+        @JavascriptInterface
+        public void writeBackup(String content) {
+            new Thread(() -> {
+                Uri u = savedBackupUri();
+                boolean ok = u != null && writeTo(u, content);
+                runOnUiThread(() -> web.evaluateJavascript(
+                        "window.onExportDone && window.onExportDone(" + ok + ",true," + !ok + ")", null));
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void forgetBackupTarget() {
+            getSharedPreferences("it", MODE_PRIVATE).edit().remove("backup_uri").apply();
         }
 
         @JavascriptInterface
@@ -305,6 +333,37 @@ public class MainActivity extends Activity {
         public void openAppInfo() {
             runOnUiThread(MainActivity.this::openAppSettings);
         }
+    }
+
+    private boolean writeTo(Uri u, String content) {
+        try (java.io.OutputStream os = getContentResolver().openOutputStream(u, "wt")) {
+            if (os == null) return false;
+            os.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            os.flush();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** The backup file chosen last time, if we can still write to it. */
+    private Uri savedBackupUri() {
+        String s = getSharedPreferences("it", MODE_PRIVATE).getString("backup_uri", "");
+        if (s.isEmpty()) return null;
+        Uri u = Uri.parse(s);
+        for (android.content.UriPermission p : getContentResolver().getPersistedUriPermissions()) {
+            if (p.getUri().equals(u) && p.isWritePermission()) return u;
+        }
+        return null;
+    }
+
+    private String displayName(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     private void openAppSettings() {

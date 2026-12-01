@@ -70,7 +70,8 @@ function mockBridge() {
       const e = st.running ? el() : 0;
       return JSON.stringify({ running: st.running, finished: st.finished, idx: st.idx, n: st.plan.length, paused: st.paused, ringing: !!st.ringing, overMs: st.ringing ? now() - st.rs : 0, durMs: st.dur, elapsedMs: e, remainingMs: st.dur > 0 ? st.dur - e : 0, pausedForMs: st.paused ? now() - st.pst : 0, pauseLeftMs: st.paused ? 300000 - (now() - st.pst) : 0, records: st.rec });
     },
-    exportFile(name, c) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([c], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => window.onExportDone(true, true), 100); },
+    _t: '', backupTarget() { return this._t; }, writeBackup(c) { setTimeout(() => window.onExportDone(true, true, false), 100); }, forgetBackupTarget() { this._t = ''; },
+    exportFile(name, c) { this._t = name; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([c], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => window.onExportDone(true, true), 100); },
     importFile() { const i = document.createElement('input'); i.type = 'file'; i.onchange = async () => window.onImportFile(await i.files[0].text()); i.click(); },
     saveSettings() {}, keepScreenOn() {}, exit() {}, testBeep() { toast('צפצוף (דמו)'); },
     share(t) { console.log(t); toast('הועתק ללוג'); }, previewSound(n) { toast('▶ ' + n); }, pickRingtone(slot) { setTimeout(() => window.onRingtonePicked(slot, 'content://demo', 'Ringtone demo'), 200); }, islandInfo() { return 'browser mock'; },
@@ -253,13 +254,19 @@ async function ghRestore(auto) {
 }
 
 /* ================= file backup (Drive / any folder) ================= */
-function exportBackup() {
-  const d = new Date();
-  const name = 'interval-timer-backup-' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '.json';
-  N.exportFile(name, backupPayload());
+const BACKUP_NAME = 'Interval-Timer-backup.json';
+async function exportBackup(newPlace) {
+  const target = !newPlace && N.backupTarget ? N.backupTarget() : '';
+  if (target) {
+    if (!(await confirmBox('להחליף את קובץ הגיבוי?', `הקובץ "${target}" יוחלף בגיבוי חדש.`, 'כן, החלף'))) return;
+    N.writeBackup(backupPayload());
+  } else {
+    N.exportFile(BACKUP_NAME, backupPayload());
+  }
 }
-window.onExportDone = function (ok, chosen) {
+window.onExportDone = function (ok, chosen, lost) {
   if (ok) { DB.settings.fileBackupAt = Date.now(); save(true); toast('קובץ הגיבוי נשמר ✓'); if (view.name === 'settings') render(); }
+  else if (lost) { toast('הקובץ הקודם לא נמצא, בחר מיקום'); if (N.forgetBackupTarget) N.forgetBackupTarget(); N.exportFile(BACKUP_NAME, backupPayload()); }
   else if (chosen) toast('השמירה נכשלה');
 };
 window.onImportFile = async function (text) {
@@ -834,6 +841,7 @@ window.onRingtonePicked = function (slot, uri, title) {
 /* ================= SETTINGS ================= */
 function vSettings() {
   const s = DB.settings, g = s.gh;
+  let bt = ''; try { bt = N.backupTarget ? N.backupTarget() : ''; } catch (e) {}
   return `<div class="page">
     ${hdr('הגדרות', "go('home')")}
     <div class="sec">צליל והתראות</div>
@@ -850,7 +858,9 @@ function vSettings() {
     <div class="card">
       <p class="small mut" style="margin:0 4px 10px">שומר קובץ עם כל התבניות, המשקלים, ההיסטוריה וההגדרות. בחלון שנפתח בוחרים ☰ ← Drive ותיקייה. עדכוני גרסה לא מוחקים נתונים, אז צריך את זה רק לפני מחיקת האפליקציה או החלפת טלפון.</p>
       <p class="small dim" style="margin:0 4px 0">${DB.settings.fileBackupAt ? 'נשמר לאחרונה: ' + dateStr(DB.settings.fileBackupAt) : 'עוד לא נשמר קובץ'}</p>
+      ${bt ? `<p class="small dim" style="margin:4px 4px 0">קובץ: ${esc(bt)}</p>` : ''}
       <div class="btns"><button class="btn sm pri" onclick="exportBackup()">שמור קובץ גיבוי</button><button class="btn sm" onclick="N.importFile()">שחזר מקובץ</button></div>
+      ${bt ? `<button class="btn ghost full sm" style="margin-top:6px" onclick="exportBackup(true)">שמור למיקום אחר</button>` : ''}
     </div>
     <div class="sec">גיבוי ל-GitHub (לא חובה)</div>
     <div class="card">
