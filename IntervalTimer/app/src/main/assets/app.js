@@ -426,20 +426,26 @@ function vEdit() {
     <button class="btn full" onclick="addEx()">+ הוסף תרגיל</button>
     <div class="sec">החלה מהירה על כל התרגילים</div>
     <div class="card">
-      <div class="set-line"><div class="lab">זמן עבודה</div>${stepper('bulkWork', null, mmss(view.bw ?? 45))}</div>
-      <div class="set-line"><div class="lab">הפסקה בין סטים</div>${stepper('bulkRest', null, mmss(view.br ?? 90))}</div>
-      <div class="set-line"><div class="lab">הפסקה בין תרגילים</div>${stepper('bulkTrans', null, mmss(view.bt ?? 120))}</div>
+      <div class="set-line"><div class="lab">זמן עבודה</div>${stepper('bulkWork', null, mmss(bulk().work))}</div>
+      <div class="set-line"><div class="lab">הפסקה בין סטים</div>${stepper('bulkRest', null, mmss(bulk().rest))}</div>
+      <div class="set-line"><div class="lab">הפסקה בין תרגילים</div>${stepper('bulkTrans', null, mmss(bulk().trans))}</div>
       <button class="btn full sm" style="margin-top:12px" onclick="applyBulk()">החל על כל התרגילים</button>
     </div>
     <button class="btn danger full" style="margin-top:20px" onclick="delWorkout()">מחק אימון</button>
   </div>`;
 }
-function bulkWork(d) { view.bw = Math.max(0, (view.bw ?? 45) + d * 5); render(); }
-function bulkRest(d) { view.br = Math.max(0, (view.br ?? 90) + d * 15); render(); }
-function bulkTrans(d) { view.bt = Math.max(0, (view.bt ?? 120) + d * 15); render(); }
+/* quick-apply values are remembered (and backed up) as your last choice */
+function bulk() {
+  const b = DB.settings.bulk || (DB.settings.bulk = {});
+  if (b.work == null) b.work = 45; if (b.rest == null) b.rest = 90; if (b.trans == null) b.trans = 120;
+  return b;
+}
+function bulkWork(d) { bulk().work = Math.max(0, bulk().work + d * 5); save(); render(); }
+function bulkRest(d) { bulk().rest = Math.max(0, bulk().rest + d * 15); save(); render(); }
+function bulkTrans(d) { bulk().trans = Math.max(0, bulk().trans + d * 15); save(); render(); }
 async function applyBulk() {
   if (!(await confirmBox('להחיל על כל התרגילים?', 'ההגדרות האישיות של הפסקות לכל סט יימחקו.', 'החל'))) return;
-  W(view.wid).exercises.forEach((e) => { e.work = view.bw ?? 45; e.rest = view.br ?? 90; e.transition = view.bt ?? 120; e.restPerSet = []; });
+  W(view.wid).exercises.forEach((e) => { const b = bulk(); e.work = b.work; e.rest = b.rest; e.transition = b.trans; e.restPerSet = []; });
   save(); render(); toast('עודכן');
 }
 function moveEx(i, d) {
@@ -850,7 +856,7 @@ function vSettings() {
     <div class="card">
       <div class="field"><label>Personal access token (הרשאת repo)</label><input class="inp num" type="password" value="${esc(g.token)}" placeholder="ghp_…" oninput="DB.settings.gh.token=this.value.trim();save(true)" onchange="ghRestore(true)"></div>
       <div class="field"><label>ריפו לגיבוי (נוצר אוטומטית כפרטי)</label><input class="inp num" value="${esc(g.repo)}" placeholder="nadavubenari-droid/workout-data" oninput="DB.settings.gh.repo=this.value.trim();save(true)" onchange="ghRestore(true)"></div>
-      <div class="set-line"><div class="lab">גיבוי אוטומטי אחרי כל שינוי</div>${sw(g.auto, "DB.settings.gh.auto=!DB.settings.gh.auto;save(true);render()")}</div>
+      <div class="set-line"><div class="lab">גיבוי אוטומטי אחרי כל שינוי</div>${sw(g.auto, "DB.settings.gh.auto=!DB.settings.gh.auto;save();render()")}</div>
       <p class="small dim" style="margin:8px 4px 0">${g.last ? 'גיבוי אחרון: ' + dateStr(g.last) : 'עוד לא גובה'}</p>
       <div class="btns"><button class="btn sm pri" onclick="ghBackup()">גבה עכשיו</button><button class="btn sm" onclick="restoreAsk()">שחזר</button></div>
     </div>
@@ -865,12 +871,12 @@ function vSettings() {
     <div class="card"><button class="btn danger full sm" onclick="resetAll()">איפוס לתבניות A ו-B</button></div>
   </div>`;
 }
-function setS(k) { DB.settings[k] = !DB.settings[k]; save(true); syncSettings(); render(); }
+function setS(k) { DB.settings[k] = !DB.settings[k]; save(); syncSettings(); render(); }
 function diag() { $('#diag').textContent = N.islandInfo(); }
 async function restoreAsk() { if (await confirmBox('לשחזר מ-GitHub?', 'הנתונים בטלפון יוחלפו בגיבוי.', 'שחזר')) ghRestore(); }
 async function resetAll() {
   if (!(await confirmBox('לאפס הכול?', 'התבניות וההיסטוריה יימחקו (הגיבוי ב-GitHub לא נמחק).', 'אפס', true))) return;
-  const gh_ = DB.settings.gh; DB = defaultStore(); DB.settings.gh = gh_; save(true); syncSettings(); go('home');
+  const gh_ = DB.settings.gh; DB = defaultStore(); DB.settings.gh = gh_; save(); syncSettings(); go('home');
 }
 
 /* ================= boot ================= */
