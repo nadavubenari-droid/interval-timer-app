@@ -50,7 +50,7 @@ function mockBridge() {
   }
   setInterval(() => {
     if (!st || !st.running) return;
-    if (st.paused) { if (now() - st.pst >= 300000) { st.pa += now() - st.pst; st.paused = false; } }
+    if (st.paused) { /* no time limit */ }
     else if (st.dur > 0 && st.dur - el() <= 0 && !st.ringing) {
       if (DB && DB.settings.ringLoop) { st.ringing = true; st.rs = now(); } else end();
     }
@@ -70,7 +70,7 @@ function mockBridge() {
     getState() {
       if (!st) return JSON.stringify({ running: false, finished: false, idx: -1, n: 0, records: [] });
       const e = st.running ? el() : 0;
-      return JSON.stringify({ running: st.running, finished: st.finished, idx: st.idx, n: st.plan.length, paused: st.paused, ringing: !!st.ringing, overMs: st.ringing ? now() - st.rs : 0, durMs: st.dur, elapsedMs: e, remainingMs: st.dur > 0 ? st.dur - e : 0, pausedForMs: st.paused ? now() - st.pst : 0, pauseLeftMs: st.paused ? 300000 - (now() - st.pst) : 0, records: st.rec });
+      return JSON.stringify({ running: st.running, finished: st.finished, idx: st.idx, n: st.plan.length, paused: st.paused, ringing: !!st.ringing, overMs: st.ringing ? now() - st.rs : 0, durMs: st.dur, elapsedMs: e, remainingMs: st.dur > 0 ? st.dur - e : 0, pausedForMs: st.paused ? now() - st.pst : 0, records: st.rec });
     },
     shareBackup(c) { toast('חלון שיתוף (דמו)'); return true; },
     _t: '', backupTarget() { return this._t; }, writeBackup(c) { setTimeout(() => window.onExportDone(true, true, false), 100); }, forgetBackupTarget() { this._t = ''; },
@@ -814,7 +814,7 @@ function updRun(st) {
     sub.textContent = 'זמן חופשי';
   }
   const pn = $('#pn');
-  if (st.paused) { pn.classList.remove('hidden'); pn.textContent = 'מושהה · חידוש אוטומטי בעוד ' + fmtCount(st.pauseLeftMs); }
+  if (st.paused) { pn.classList.remove('hidden'); pn.textContent = 'מושהה · ' + fmtMs(st.pausedForMs); }
   else pn.classList.add('hidden');
 }
 function togglePause() { const st = nState(); if (st.paused) N.resume(); else N.pause(); setTimeout(tickRun, 60); }

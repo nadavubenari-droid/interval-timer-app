@@ -325,15 +325,7 @@ public class TimerService extends Service {
         synchronized (L) {
             if (!running) return;
             if (paused) {
-                if (now - pauseStart >= MAX_PAUSE) {
-                    pausedAccum += now - pauseStart;
-                    paused = false;
-                    lastTick = -1;
-                    requestFocus();
-                    beepEnd("rest");
-                    vibrate(new long[]{0, 250, 120, 400});
-                    notify = true;
-                }
+                // paused: no time limit, waits until "back to workout" in the app
             } else if (phaseDur > 0) {
                 long rem = phaseDur - elapsed(now);
                 if (rem <= 0 && !ringing) {
@@ -455,7 +447,6 @@ public class TimerService extends Service {
                     o.put("remainingMs", phaseDur > 0 ? phaseDur - el : 0);
                     o.put("pausedForMs", paused ? now - pauseStart : 0);
                     o.put("overMs", ringing ? now - ringStart : 0);
-                    o.put("pauseLeftMs", paused ? MAX_PAUSE - (now - pauseStart) : 0);
                 }
                 JSONArray r = new JSONArray();
                 for (int i = 0; i < recStart.length; i++) {
@@ -576,7 +567,7 @@ public class TimerService extends Service {
             time = "+" + mmss(over);
             crit = "\u23F0";
         } else if (p) {
-            time = mmss(MAX_PAUSE - pausedFor);
+            time = mmss(pausedFor);
             crit = "II";
         } else if (dur > 0) {
             long s = ceilSec(rem);
@@ -589,7 +580,7 @@ public class TimerService extends Service {
         String text = rg
                 ? getString(R.string.time_up) + DOT + label + DOT + getString(R.string.press_next)
                 : p
-                ? getString(R.string.paused) + DOT + label + DOT + getString(R.string.auto_resume) + " " + time
+                ? getString(R.string.paused) + DOT + label + DOT + time
                 : label + DOT + time;
         if (logged != null) text = text + DOT + logged;
 
@@ -602,27 +593,18 @@ public class TimerService extends Service {
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(openPi());
-        // Buttons: paused -> only "back to workout"; "Next" only once the timer has ended (ringing),
-        // or for a set with no timer (manual) where it means "done".
-        if (p) {
-            b.addAction(new Notification.Action.Builder(
-                    Icon.createWithResource(this, R.drawable.ic_stat),
-                    getString(R.string.resume), svcPi(A_TOGGLE, 1)).build());
-        } else {
+        // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
+        // (ringing), or for a set with no timer (manual) where it means "done".
+        if (!p) {
             if (logTarget >= 0) b.addAction(logAction(logTarget, title));
             if (rg) {
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat),
                         getString(R.string.next), svcPi(A_SKIP, 2)).build());
-            } else {
+            } else if (dur <= 0) {
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat),
-                        getString(R.string.pause), svcPi(A_TOGGLE, 1)).build());
-                if (dur <= 0) {
-                    b.addAction(new Notification.Action.Builder(
-                            Icon.createWithResource(this, R.drawable.ic_stat),
-                            getString(R.string.done_set), svcPi(A_SKIP, 2)).build());
-                }
+                        getString(R.string.done_set), svcPi(A_SKIP, 2)).build());
             }
         }
 
