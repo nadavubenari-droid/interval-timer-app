@@ -136,6 +136,7 @@ function load() {
 }
 let backupTimer = null;
 function save(noBackup) {
+  if (!noBackup) DB.updatedAt = Date.now();
   store.set('it.db', JSON.stringify(DB));
   if (!noBackup && backupReady()) {
     backupDirty = true;
@@ -218,24 +219,35 @@ async function ghBackup(silent) {
     if (!silent) toast('הגיבוי נכשל: ' + e.message);
   }
 }
-async function ghRestore() {
+/* auto=true: silent, and only if the GitHub copy is newer than what's on the phone */
+async function ghRestore(auto) {
   const g = DB.settings.gh;
-  if (!g.token || !g.repo) return toast('צריך טוקן ושם ריפו');
+  if (!g.token || !g.repo) { if (!auto) toast('צריך טוקן ושם ריפו'); return; }
   try {
-    const p = '/repos/' + g.repo.trim() + '/contents/' + encodeURIComponent(g.path || 'interval-timer-data.json');
-    const r = await gh('GET', p);
-    if (r.status !== 200) throw new Error(r.status === 404 ? 'לא נמצא גיבוי' : 'GitHub ' + r.status);
-    const data = JSON.parse(b64d(r.json.content));
+    const url = 'https://api.github.com/repos/' + g.repo.trim() + '/contents/' + encodeURIComponent(g.path || 'interval-timer-data.json');
+    const res = await fetch(url, { headers: { Authorization: 'Bearer ' + g.token.trim(), Accept: 'application/vnd.github.raw+json' }, cache: 'no-store' });
+    if (res.status !== 200) {
+      if (auto) { if (res.status === 404 && backupReady()) ghBackup(true); return; }
+      throw new Error(res.status === 404 ? 'לא נמצא גיבוי' : 'GitHub ' + res.status);
+    }
+    const data = JSON.parse(await res.text());
     if (!data.workouts) throw new Error('קובץ לא תקין');
+    if (auto && !((data.updatedAt || 0) > (DB.updatedAt || 0))) {
+      // phone is newer (e.g. a backup that failed offline) -> push it now
+      if ((DB.updatedAt || 0) > (data.updatedAt || 0) && backupReady()) ghBackup(true);
+      return;
+    }
+    if (auto && S) return; // never replace data in the middle of a workout
     const keep = DB.settings.gh;
     DB = data;
     DB.settings = Object.assign(defaultStore().settings, DB.settings || {});
     DB.settings.gh = Object.assign({}, keep);
     DB.history = DB.history || [];
+    DB.updatedAt = data.updatedAt || Date.now();
     save(true); syncSettings();
-    toast('שוחזר מ-GitHub ✓');
-    render();
-  } catch (e) { toast('שחזור נכשל: ' + e.message); }
+    toast(auto ? 'הנתונים שוחזרו מהגיבוי ✓' : 'שוחזר מ-GitHub ✓');
+    if (view.name !== 'run') render();
+  } catch (e) { if (!auto) toast('שחזור נכשל: ' + e.message); }
 }
 
 /* ================= session / plan ================= */
@@ -801,8 +813,8 @@ function vSettings() {
     </div>
     <div class="sec">גיבוי ל-GitHub</div>
     <div class="card">
-      <div class="field"><label>Personal access token (הרשאת repo)</label><input class="inp num" type="password" value="${esc(g.token)}" placeholder="ghp_…" oninput="DB.settings.gh.token=this.value.trim();save()"></div>
-      <div class="field"><label>ריפו לגיבוי (נוצר אוטומטית כפרטי)</label><input class="inp num" value="${esc(g.repo)}" placeholder="nadavubenari-droid/workout-data" oninput="DB.settings.gh.repo=this.value.trim();save()"></div>
+      <div class="field"><label>Personal access token (הרשאת repo)</label><input class="inp num" type="password" value="${esc(g.token)}" placeholder="ghp_…" oninput="DB.settings.gh.token=this.value.trim();save(true)" onchange="ghRestore(true)"></div>
+      <div class="field"><label>ריפו לגיבוי (נוצר אוטומטית כפרטי)</label><input class="inp num" value="${esc(g.repo)}" placeholder="nadavubenari-droid/workout-data" oninput="DB.settings.gh.repo=this.value.trim();save(true)" onchange="ghRestore(true)"></div>
       <div class="set-line"><div class="lab">גיבוי אוטומטי אחרי כל שינוי</div>${sw(g.auto, "DB.settings.gh.auto=!DB.settings.gh.auto;save(true);render()")}</div>
       <p class="small dim" style="margin:8px 4px 0">${g.last ? 'גיבוי אחרון: ' + dateStr(g.last) : 'עוד לא גובה'}</p>
       <div class="btns"><button class="btn sm pri" onclick="ghBackup()">גבה עכשיו</button><button class="btn sm" onclick="restoreAsk()">שחזר</button></div>
@@ -834,4 +846,6 @@ loadSession();
   if (S && st.running) go('run');
   else if (S && !stale(st)) { S.records = st.records; saveSession(); go('finish'); }
   else { if (S) { S = null; saveSession(); } go('home'); }
+  // after a reinstall: pull the newer copy from GitHub automatically
+  setTimeout(() => ghRestore(true), 600);
 })();
