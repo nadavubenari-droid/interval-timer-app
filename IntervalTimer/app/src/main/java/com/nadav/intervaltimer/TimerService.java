@@ -1,0 +1,822 @@
+package com.nadav.intervaltimer;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ServiceInfo;
+import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.provider.Settings;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import android.content.ComponentName;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Runs the whole workout clock natively so it keeps going with the screen off.
+ * The web UI sends the list of phases, then polls stateJson().
+ */
+public class TimerService extends Service {
+
+    public static final String A_START = "it.START";
+    public static final String A_PAUSE = "it.PAUSE";
+    public static final String A_RESUME = "it.RESUME";
+    public static final String A_TOGGLE = "it.TOGGLE";
+    public static final String A_SKIP = "it.SKIP";
+    public static final String A_ADD = "it.ADD";
+    public static final String A_STOP = "it.STOP";
+    public static final String A_TEST = "it.TEST";
+
+    private static final String CH_LIVE = "live_timer";
+    private static final String CH_DONE = "workout_done";
+    private static final int NID = 4217;
+    private static final int NID_DONE = 4218;
+    public static final long MAX_PAUSE = 5 * 60 * 1000L;
+    private static final String DOT = " \u00B7 ";
+
+    // ---- shared state (guarded by L) ----
+    private static final Object L = new Object();
+    private static JSONArray plan = new JSONArray();
+    private static int idx = -1;
+    private static boolean running = false;
+    private static boolean finished = false;
+    private static boolean paused = false;
+    private static boolean ringing = false;
+    private static long ringStart;
+    private static final long MAX_RING = 10 * 60 * 1000L;
+    private static long phaseStart, phaseDur, pausedAccum, pauseStart;
+    private static long[] recStart = new long[0], recEnd = new long[0], recPaused = new long[0];
+
+    // ---- service-only ----
+    private Handler h;
+    private PowerManager.WakeLock wl;
+    private AudioManager am;
+    private AudioFocusRequest afr;
+    private boolean focusHeld = false;
+    private int lastTick = -1;
+    private long lastNotifKey = Long.MIN_VALUE;
+    private String ringKind = "work";
+
+    /** repeats the end sound until the user presses Next */
+    private final Runnable ringLoop = new Runnable() {
+        @Override
+        public void run() {
+            boolean r;
+            long started;
+            synchronized (L) { r = running && ringing; started = ringStart; }
+            if (!r) return;
+            if (SystemClock.elapsedRealtime() - started > MAX_RING) { Sound.stopLoop(); return; } // safety: 10 min
+            vibrate(new long[]{0, 250, 120, 400});
+            h.postDelayed(this, 2500);
+        }
+    };
+
+    private final ArrayList<MediaController> pausedCtl = new ArrayList<>();
+
+    private final Runnable abandonFocus = () -> {
+        if (afr != null && focusHeld) {
+            am.abandonAudioFocusRequest(afr);
+            focusHeld = false;
+        }
+        resumeOthers();
+    };
+
+    public static boolean hasMediaAccess(Context c) {
+        try {
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            return nm.isNotificationListenerAccessGranted(new ComponentName(c, MediaListener.class));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Pauses music apps (Spotify, YouTube Music...) through their media sessions. Needs notification access. */
+    private void pauseOthers() {
+        if (!setting("forcePause", true) || !hasMediaAccess(this)) return;
+        try {
+            MediaSessionManager msm = getSystemService(MediaSessionManager.class);
+            List<MediaController> list = msm.getActiveSessions(new ComponentName(this, MediaListener.class));
+            for (MediaController c : list) {
+                if (getPackageName().equals(c.getPackageName())) continue;
+                PlaybackState ps = c.getPlaybackState();
+                if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) {
+                    c.getTransportControls().pause();
+                    pausedCtl.add(c);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void resumeOthers() {
+        if (pausedCtl.isEmpty()) return;
+        boolean resume = setting("resumeMusic", true);
+        for (MediaController c : pausedCtl) {
+            try {
+                if (!resume) continue;
+                PlaybackState ps = c.getPlaybackState();
+                if (ps == null || ps.getState() != PlaybackState.STATE_PLAYING) c.getTransportControls().play();
+            } catch (Exception ignored) {
+            }
+        }
+        pausedCtl.clear();
+    }
+
+    private final Runnable loop = new Runnable() {
+        @Override
+        public void run() {
+            tick();
+            boolean r;
+            synchronized (L) { r = running; }
+            if (r) h.postDelayed(this, 200);
+        }
+    };
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        h = new Handler(Looper.getMainLooper());
+        am = getSystemService(AudioManager.class);
+        createChannels();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent it, int flags, int startId) {
+        String a = it != null ? it.getAction() : null;
+        if (a == null) {
+            if (!isRunning()) stopSelf();
+            return START_NOT_STICKY;
+        }
+        switch (a) {
+            case A_START:
+                startPlan(it.getStringExtra("plan"));
+                break;
+            case A_PAUSE:
+                doPause();
+                break;
+            case A_RESUME:
+                doResume();
+                break;
+            case A_TOGGLE:
+                if (isRinging()) {
+                    synchronized (L) { stopRing(); endPhase(true); }
+                    releaseFocusSoon(250);
+                } else if (isPaused()) doResume(); else doPause();
+                break;
+            case A_SKIP:
+                synchronized (L) {
+                    if (running) {
+                        boolean wasRinging = ringing;
+                        stopRing();
+                        endPhase(true);
+                        if (wasRinging) releaseFocusSoon(250);
+                    }
+                }
+                break;
+            case A_ADD:
+                addTime(it.getIntExtra("sec", 0));
+                break;
+            case A_STOP:
+                stopAll();
+                break;
+            case A_TEST:
+                requestFocus();
+                beepEnd("work");
+                vibrate(new long[]{0, 220, 120, 380});
+                h.postDelayed(() -> { if (!isRunning()) stopSelf(); }, 4000);
+                break;
+            default:
+                if (!isRunning()) stopSelf();
+        }
+        return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        h.removeCallbacksAndMessages(null);
+        abandonFocus.run();
+        releaseWake();
+        super.onDestroy();
+    }
+
+    // ================= timer logic =================
+
+    private static boolean isRunning() { synchronized (L) { return running; } }
+    private static boolean isPaused() { synchronized (L) { return paused; } }
+    private static boolean isRinging() { synchronized (L) { return ringing; } }
+
+    /** must hold L */
+    private void stopRing() {
+        ringing = false;
+        h.removeCallbacks(ringLoop);
+        Sound.stopLoop();
+    }
+
+    /** must hold L */
+    private void startRing(String kind) {
+        ringing = true;
+        ringStart = SystemClock.elapsedRealtime();
+        ringKind = kind;
+        requestFocus();
+        h.removeCallbacks(abandonFocus); // keep music paused while ringing
+        String k = "rest".equals(kind) ? "Rest" : "Work";
+        Sound.startLoop(this, settingStr("sound" + k, "beep"), settingStr("uri" + k, ""));
+        h.removeCallbacks(ringLoop);
+        h.post(ringLoop);
+        lastNotifKey = Long.MIN_VALUE;
+    }
+
+    private static long elapsed(long now) {
+        long e = now - phaseStart - pausedAccum;
+        if (paused) e -= (now - pauseStart);
+        return Math.max(0, e);
+    }
+
+    private void startPlan(String json) {
+        synchronized (L) {
+            try {
+                plan = new JSONArray(json == null ? "[]" : json);
+            } catch (JSONException e) {
+                plan = new JSONArray();
+            }
+            int n = plan.length();
+            recStart = new long[n];
+            recEnd = new long[n];
+            recPaused = new long[n];
+            running = n > 0;
+            finished = false;
+            paused = false;
+            ringing = false;
+            idx = 0;
+            if (running) beginPhase(SystemClock.elapsedRealtime());
+        }
+        Notification nt = build();
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NID, nt, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NID, nt);
+        }
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.cancel(NID_DONE);
+        if (!isRunning()) {
+            stopAll();
+            return;
+        }
+        acquireWake();
+        h.removeCallbacks(loop);
+        h.post(loop);
+    }
+
+    /** must hold L */
+    private void beginPhase(long now) {
+        phaseStart = now;
+        pausedAccum = 0;
+        JSONObject ph = plan.optJSONObject(idx);
+        phaseDur = ph != null ? ph.optLong("dur", 0) * 1000L : 0;
+        recStart[idx] = System.currentTimeMillis();
+        lastTick = -1;
+        lastNotifKey = Long.MIN_VALUE;
+    }
+
+    /** must hold L */
+    private void endPhase(boolean skipped) {
+        long now = SystemClock.elapsedRealtime();
+        if (paused) {
+            pausedAccum += now - pauseStart;
+            paused = false;
+        }
+        recEnd[idx] = System.currentTimeMillis();
+        recPaused[idx] = pausedAccum;
+        JSONObject endedPh = plan.optJSONObject(idx);
+        String endedKind = endedPh != null ? endedPh.optString("kind", "work") : "work";
+        idx++;
+        if (idx >= plan.length()) {
+            running = false;
+            finished = true;
+            persistState();
+            if (!skipped) {
+                requestFocus();
+                beepFinish();
+            } else {
+                releaseFocusSoon(250);
+            }
+            vibrate(new long[]{0, 300, 150, 300, 150, 600});
+            h.removeCallbacks(loop);
+            releaseWake();
+            stopForeground(STOP_FOREGROUND_REMOVE);
+            postDone();
+            h.postDelayed(this::stopSelf, 3000);
+            return;
+        }
+        beginPhase(now);
+        persistState();
+        if (skipped) {
+            vibrate(new long[]{0, 60});
+        } else {
+            requestFocus();
+            beepEnd(endedKind);
+            vibrate(new long[]{0, 250, 120, 400});
+        }
+        postNotif();
+    }
+
+    private void tick() {
+        long now = SystemClock.elapsedRealtime();
+        boolean notify = false;
+        synchronized (L) {
+            if (!running) return;
+            if (paused) {
+                if (now - pauseStart >= MAX_PAUSE) {
+                    pausedAccum += now - pauseStart;
+                    paused = false;
+                    lastTick = -1;
+                    requestFocus();
+                    beepEnd("rest");
+                    vibrate(new long[]{0, 250, 120, 400});
+                    notify = true;
+                }
+            } else if (phaseDur > 0) {
+                long rem = phaseDur - elapsed(now);
+                if (rem <= 0 && !ringing) {
+                    if (setting("ringLoop", true)) {
+                        JSONObject ph = plan.optJSONObject(idx);
+                        startRing(ph != null && "rest".equals(ph.optString("kind")) ? "rest" : "work");
+                    } else {
+                        endPhase(false);
+                        return;
+                    }
+                }
+                int sec = (int) Math.ceil(rem / 1000.0);
+                if (!ringing && setting("ticks", true) && sec <= 3 && sec >= 1 && sec != lastTick) {
+                    lastTick = sec;
+                    if (sec == 3 || !focusHeld) requestFocus();
+                    beepTick();
+                }
+            }
+            long key = notifKey(now);
+            if (key != lastNotifKey) {
+                lastNotifKey = key;
+                notify = true;
+            }
+        }
+        if (notify) postNotif();
+    }
+
+    /** must hold L \u2014 changes once per displayed second */
+    private static long notifKey(long now) {
+        if (ringing) return -5000000L - (now - ringStart) / 1000;
+        if (paused) return -1000000L - (now - pauseStart) / 1000;
+        if (phaseDur > 0) return (long) Math.ceil((phaseDur - elapsed(now)) / 1000.0);
+        return 1000000L + elapsed(now) / 1000;
+    }
+
+    private void doPause() {
+        synchronized (L) {
+            if (!running || paused || ringing) return;
+            paused = true;
+            pauseStart = SystemClock.elapsedRealtime();
+        }
+        vibrate(new long[]{0, 60});
+        postNotif();
+    }
+
+    private void doResume() {
+        synchronized (L) {
+            if (!running || !paused) return;
+            long now = SystemClock.elapsedRealtime();
+            pausedAccum += now - pauseStart;
+            paused = false;
+            lastTick = -1;
+        }
+        vibrate(new long[]{0, 60});
+        postNotif();
+    }
+
+    private void addTime(int sec) {
+        synchronized (L) {
+            if (!running || phaseDur <= 0) return;
+            long el = elapsed(SystemClock.elapsedRealtime());
+            if (ringing) {
+                if (sec <= 0) return;
+                stopRing();
+                phaseDur = el + sec * 1000L;
+                releaseFocusSoon(200);
+            } else {
+                phaseDur = Math.max(el + 1000, phaseDur + sec * 1000L);
+            }
+            lastTick = -1;
+            lastNotifKey = Long.MIN_VALUE;
+        }
+        postNotif();
+    }
+
+    private void stopAll() {
+        synchronized (L) {
+            if (running && idx >= 0 && idx < recEnd.length) {
+                long now = SystemClock.elapsedRealtime();
+                if (paused) {
+                    pausedAccum += now - pauseStart;
+                    paused = false;
+                }
+                recEnd[idx] = System.currentTimeMillis();
+                recPaused[idx] = pausedAccum;
+            }
+            running = false;
+            paused = false;
+            ringing = false;
+            h.removeCallbacks(ringLoop);
+        }
+        Sound.stopLoop();
+        persistState();
+        h.removeCallbacks(loop);
+        abandonFocus.run();
+        releaseWake();
+        resumeOthers();
+        stopForeground(STOP_FOREGROUND_REMOVE);
+        getSystemService(NotificationManager.class).cancel(NID);
+        stopSelf();
+    }
+
+    // ================= state for the web UI =================
+
+    public static String stateJson() {
+        synchronized (L) {
+            try {
+                JSONObject o = new JSONObject();
+                long now = SystemClock.elapsedRealtime();
+                o.put("running", running);
+                o.put("finished", finished);
+                o.put("idx", idx);
+                o.put("n", plan.length());
+                o.put("paused", paused);
+                o.put("ringing", ringing);
+                if (running) {
+                    long el = elapsed(now);
+                    o.put("durMs", phaseDur);
+                    o.put("elapsedMs", el);
+                    o.put("remainingMs", phaseDur > 0 ? phaseDur - el : 0);
+                    o.put("pausedForMs", paused ? now - pauseStart : 0);
+                    o.put("overMs", ringing ? now - ringStart : 0);
+                    o.put("pauseLeftMs", paused ? MAX_PAUSE - (now - pauseStart) : 0);
+                }
+                JSONArray r = new JSONArray();
+                for (int i = 0; i < recStart.length; i++) {
+                    JSONArray x = new JSONArray();
+                    x.put(recStart[i]);
+                    x.put(recEnd[i]);
+                    x.put(recPaused[i]);
+                    r.put(x);
+                }
+                o.put("records", r);
+                return o.toString();
+            } catch (JSONException e) {
+                return "{}";
+            }
+        }
+    }
+
+    private void persistState() {
+        try {
+            getSharedPreferences("it", MODE_PRIVATE).edit().putString("last_state", stateJson()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private String settingStr(String key, String def) {
+        try {
+            SharedPreferences sp = getSharedPreferences("it", MODE_PRIVATE);
+            String v = new JSONObject(sp.getString("settings", "{}")).optString(key, def);
+            return v == null || v.isEmpty() ? def : v;
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private boolean setting(String key, boolean def) {
+        try {
+            SharedPreferences sp = getSharedPreferences("it", MODE_PRIVATE);
+            return new JSONObject(sp.getString("settings", "{}")).optBoolean(key, def);
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    // ================= notification / Super Island =================
+
+    private void createChannels() {
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        NotificationChannel live = new NotificationChannel(CH_LIVE, getString(R.string.ch_live),
+                NotificationManager.IMPORTANCE_DEFAULT);
+        live.setSound(null, null);
+        live.enableVibration(false);
+        live.setShowBadge(false);
+        live.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(live);
+
+        NotificationChannel done = new NotificationChannel(CH_DONE, getString(R.string.ch_done),
+                NotificationManager.IMPORTANCE_DEFAULT);
+        done.setSound(null, null);
+        done.enableVibration(false);
+        nm.createNotificationChannel(done);
+    }
+
+    private PendingIntent openPi() {
+        Intent it = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
+        return PendingIntent.getActivity(this, 0, it,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private PendingIntent svcPi(String action, int req) {
+        Intent it = new Intent(this, TimerService.class).setAction(action);
+        return PendingIntent.getService(this, req, it,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static String mmss(long ms) {
+        long t = Math.max(0, ms) / 1000;
+        long m = t / 60, s = t % 60;
+        return m + ":" + (s < 10 ? "0" : "") + s;
+    }
+
+    private static long ceilSec(long ms) {
+        return (long) Math.ceil(Math.max(0, ms) / 1000.0);
+    }
+
+    private void postNotif() {
+        try {
+            getSystemService(NotificationManager.class).notify(NID, build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private Notification build() {
+        String title, label;
+        long rem, el, dur, pausedFor, over;
+        boolean p, rg;
+        synchronized (L) {
+            JSONObject ph = (idx >= 0 && idx < plan.length()) ? plan.optJSONObject(idx) : null;
+            title = ph != null ? ph.optString("title", "") : "";
+            label = ph != null ? ph.optString("label", "") : "";
+            long now = SystemClock.elapsedRealtime();
+            el = elapsed(now);
+            dur = phaseDur;
+            rem = dur - el;
+            p = paused;
+            pausedFor = p ? now - pauseStart : 0;
+            rg = ringing;
+            over = rg ? now - ringStart : 0;
+        }
+        if (title.isEmpty()) title = getString(R.string.app_name);
+
+        String time;
+        String crit;
+        if (rg) {
+            time = "+" + mmss(over);
+            crit = "\u23F0";
+        } else if (p) {
+            time = mmss(MAX_PAUSE - pausedFor);
+            crit = "II";
+        } else if (dur > 0) {
+            long s = ceilSec(rem);
+            time = mmss(s * 1000);
+            crit = s < 100 ? String.valueOf(s) : time;
+        } else {
+            time = mmss(el);
+            crit = time;
+        }
+        String text = rg
+                ? getString(R.string.time_up) + DOT + label + DOT + getString(R.string.press_next)
+                : p
+                ? getString(R.string.paused) + DOT + label + DOT + getString(R.string.auto_resume) + " " + time
+                : label + DOT + time;
+
+        Notification.Builder b = new Notification.Builder(this, CH_LIVE)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentIntent(openPi())
+                .addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_stat),
+                        getString(rg ? R.string.next : p ? R.string.resume : R.string.pause),
+                        svcPi(rg ? A_SKIP : A_TOGGLE, rg ? 3 : 1)).build());
+        if (!rg) {
+            b.addAction(new Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_stat),
+                    getString(R.string.next), svcPi(A_SKIP, 2)).build());
+        }
+
+        if (rg) {
+            b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - over).setShowWhen(true);
+        } else if (!p && dur > 0) {
+            b.setUsesChronometer(true).setChronometerCountDown(true)
+                    .setWhen(System.currentTimeMillis() + ceilSec(rem) * 1000).setShowWhen(true);
+        } else if (!p) {
+            b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - el).setShowWhen(true);
+        } else {
+            b.setShowWhen(false);
+        }
+
+        Bundle ex = new Bundle();
+        // Android 16 Live Updates (status bar chip / Super Island on HyperOS 3)
+        ex.putBoolean("android.requestPromotedOngoing", true);
+        ex.putString("android.shortCriticalText", crit);
+        // Xiaomi HyperOS focus notification (Super Island + always-on display)
+        ex.putString("miui.focus.param", focusJson(title, rg ? getString(R.string.time_up) + " \u00B7 " + label : label, time, crit, p));
+        Bundle pics = new Bundle();
+        pics.putParcelable("miui.focus.pic_island", Icon.createWithResource(this, R.drawable.ic_island));
+        ex.putBundle("miui.focus.pics", pics);
+        b.addExtras(ex);
+        return b.build();
+    }
+
+    private static String focusJson(String title, String label, String time, String crit, boolean p) {
+        try {
+            String front = p ? "\u23F8 " + label : label;
+            JSONObject textInfo = new JSONObject()
+                    .put("frontTitle", front)
+                    .put("title", time)
+                    .put("content", title)
+                    .put("useHighLight", true);
+            JSONObject pic = new JSONObject().put("type", 1).put("pic", "miui.focus.pic_island");
+            JSONObject left = new JSONObject().put("type", 1).put("picInfo", pic).put("textInfo", textInfo);
+            JSONObject right = new JSONObject().put("type", 2)
+                    .put("textInfo", new JSONObject().put("title", crit).put("useHighLight", true));
+            JSONObject island = new JSONObject()
+                    .put("islandProperty", 1)
+                    .put("bigIslandArea", new JSONObject()
+                            .put("imageTextInfoLeft", left)
+                            .put("textInfo", new JSONObject().put("title", time).put("useHighLight", true)))
+                    .put("smallIslandArea", new JSONObject().put("picInfo", pic)
+                            .put("textInfo", new JSONObject().put("title", crit)))
+                    .put("imageTextInfoRight", right);
+            JSONObject v2 = new JSONObject()
+                    .put("protocol", 1)
+                    .put("business", "timer")
+                    .put("enableFloat", false)
+                    .put("updatable", true)
+                    .put("ticker", label + " " + time)
+                    .put("tickerPic", "miui.focus.pic_island")
+                    .put("aodTitle", label + DOT + time)
+                    .put("aodPic", "miui.focus.pic_island")
+                    .put("baseInfo", new JSONObject()
+                            .put("type", 2)
+                            .put("title", title)
+                            .put("content", label + DOT + time))
+                    .put("param_island", island);
+            return new JSONObject().put("param_v2", v2).toString();
+        } catch (JSONException e) {
+            return "{}";
+        }
+    }
+
+    private void postDone() {
+        Notification n = new Notification.Builder(this, CH_DONE)
+                .setSmallIcon(R.drawable.ic_stat)
+                .setContentTitle(getString(R.string.done_title))
+                .setContentText(getString(R.string.done_text))
+                .setAutoCancel(true)
+                .setContentIntent(openPi())
+                .build();
+        getSystemService(NotificationManager.class).notify(NID_DONE, n);
+    }
+
+    public static String islandInfo(Context c) {
+        StringBuilder sb = new StringBuilder();
+        int proto = 0;
+        try {
+            proto = Settings.System.getInt(c.getContentResolver(), "notification_focus_protocol", 0);
+        } catch (Exception ignored) {
+        }
+        sb.append("focus_protocol=").append(proto);
+        String focus = "?";
+        try {
+            Bundle in = new Bundle();
+            in.putString("package", c.getPackageName());
+            Bundle out = c.getContentResolver().call(
+                    Uri.parse("content://miui.statusbar.notification.public"), "canShowFocus", null, in);
+            focus = out != null ? String.valueOf(out.getBoolean("canShowFocus", false)) : "null";
+        } catch (Exception e) {
+            focus = "n/a";
+        }
+        sb.append(", canShowFocus=").append(focus);
+        String promo = "n/a";
+        try {
+            NotificationManager nm = c.getSystemService(NotificationManager.class);
+            Method m = NotificationManager.class.getMethod("canPostPromotedNotifications");
+            promo = String.valueOf(m.invoke(nm));
+        } catch (Exception ignored) {
+        }
+        sb.append(", liveUpdates=").append(promo);
+        sb.append(", sdk=").append(Build.VERSION.SDK_INT);
+        return sb.toString();
+    }
+
+    // ================= sound & vibration =================
+
+    private AudioAttributes attrs() {
+        return Sound.attrs();
+    }
+
+    /** Takes audio focus so music apps pause. Transient = they resume after we let go. */
+    private void requestFocus() {
+        boolean resumeMusic = setting("resumeMusic", true);
+        if (!focusHeld) {
+            pauseOthers();
+            afr = new AudioFocusRequest.Builder(resumeMusic
+                    ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT : AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs())
+                    .setOnAudioFocusChangeListener(fc -> { })
+                    .build();
+            focusHeld = am.requestAudioFocus(afr) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        }
+        h.removeCallbacks(abandonFocus);
+        if (!isRinging()) h.postDelayed(abandonFocus, 5000);
+    }
+
+    private void releaseFocusSoon(long ms) {
+        if (isRinging()) return;
+        h.removeCallbacks(abandonFocus);
+        h.postDelayed(abandonFocus, ms);
+    }
+
+    private void beepTick() {
+        Sound.tick();
+    }
+
+    /** kind: "work" (end of a set) or "rest" (end of a rest) */
+    private void beepEnd(String kind) {
+        String k = "rest".equals(kind) ? "Rest" : "Work";
+        long len = Sound.play(this, settingStr("sound" + k, "beep"), settingStr("uri" + k, ""));
+        releaseFocusSoon(len + 400);
+    }
+
+    private void beepFinish() {
+        long len = Sound.play(this, settingStr("soundWork", "beep"), settingStr("uriWork", ""));
+        releaseFocusSoon(len + 600);
+    }
+
+    private void vibrate(long[] pattern) {
+        if (!setting("vibrate", true)) return;
+        try {
+            VibratorManager vm = getSystemService(VibratorManager.class);
+            Vibrator v = vm != null ? vm.getDefaultVibrator() : null;
+            if (v != null) v.vibrate(VibrationEffect.createWaveform(pattern, -1));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void acquireWake() {
+        if (wl == null) {
+            PowerManager pm = getSystemService(PowerManager.class);
+            wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "IntervalTimer:run");
+            wl.setReferenceCounted(false);
+        }
+        wl.acquire(4 * 60 * 60 * 1000L);
+    }
+
+    private void releaseWake() {
+        try {
+            if (wl != null && wl.isHeld()) wl.release();
+        } catch (Exception ignored) {
+        }
+    }
+}

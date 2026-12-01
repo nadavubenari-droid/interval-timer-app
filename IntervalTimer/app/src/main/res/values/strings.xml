@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">טיימר אימון</string>
+    <string name="pause">השהה</string>
+    <string name="resume">המשך</string>
+    <string name="skip">דלג</string>
+    <string name="next">הבא ▸</string>
+    <string name="time_up">⏰ הזמן נגמר</string>
+    <string name="press_next">לחץ הבא</string>
+    <string name="paused">מושהה</string>
+    <string name="auto_resume">חידוש בעוד</string>
+    <string name="ch_live">טיימר פעיל</string>
+    <string name="ch_done">סיום אימון</string>
+    <string name="done_title">האימון הושלם 💪</string>
+    <string name="done_text">הקש כדי לראות את דוח האימון</string>
+    <string name="share">שיתוף דוח</string>
+</resources>
