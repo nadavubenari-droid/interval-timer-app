@@ -17,6 +17,7 @@ const topRep = (r) => { const m = String(r).match(/\d+/g); return m ? +m[m.lengt
 const dur = (min, sec) => (min ? min + ' דק׳' : '') + (min && sec ? ' ' : '') + (sec ? sec + ' שנ׳' : '');
 function human(sec) { sec = Math.round(sec); if (sec < 60) return sec + ' שנ׳'; const m = Math.floor(sec / 60), s = sec % 60; return dur(m, s); }
 function dateStr(ts) { const d = new Date(ts); return d.toLocaleDateString('he-IL', { weekday: 'short', day: 'numeric', month: 'numeric', year: '2-digit' }) + ' · ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); }
+function hms(ms) { const t = Math.max(0, Math.round(ms / 1000)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); }
 function fullDate(ts) { const d = new Date(ts); return d.toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' · ' + d.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }); }
 
 const ICON = {
@@ -797,17 +798,17 @@ function vReport() {
     work += r.dur || 0; rest += r.rest || 0;
   }));
   const rows = h.exercises.filter((e) => e.rows.length).map((e) => `<tr class="g"><td colspan="6"><span class="dot" style="display:inline-block;background:${e.color};margin-inline-end:8px"></span>${esc(e.name)} <small class="num">${esc(e.reps)}</small></td></tr>` +
-    e.rows.map((r) => `<tr class="${r.warm ? 'warm' : ''} ${r.skip ? 'skip' : ''}"><td>${r.set}</td><td>${kgStr(r.kg)}</td><td>${r.reps ?? '—'}</td><td>${r.rir == null ? '—' : r.rir === 5 ? '5+' : r.rir}</td><td>${fmtMs(r.dur)}</td><td>${r.rest == null ? '—' : fmtMs(r.rest)}</td></tr>`).join('')).join('');
+    e.rows.map((r) => `<tr class="${r.warm ? 'warm' : ''} ${r.skip ? 'skip' : ''}"><td>${r.warm ? 'חימום' : r.set}</td><td>${kgStr(r.kg)}</td><td>${r.reps ?? '—'}</td><td>${r.rir == null ? '—' : r.rir === 5 ? '5+' : r.rir}</td><td>${fmtMs(r.dur)}</td><td>${r.rest == null ? '—' : fmtMs(r.rest)}</td></tr>`).join('')).join('');
   return `<div class="page">
     ${hdr(h.name, "go('home')", `<button class="ib" onclick="shareReport('${h.id}')">${ICON.share}</button>`)}
     <p class="mut" style="margin:-8px 4px 14px">${fullDate(h.start)}</p>
     <div class="sum">
-      <div><b class="num">${mmss((h.end - h.start) / 1000)}</b><span>משך כולל</span></div>
+      <div class="hero"><span>זמן האימון הכולל</span><b class="num">${hms(h.end - h.start)}</b>
+        <span>${h.paused > 1000 ? `כולל ${hms(h.paused)} השהיות · בלי השהיות ${hms(h.end - h.start - h.paused)}` : 'בלי השהיות'}</span></div>
       <div><b class="num">${sets}</b><span>סטים</span></div>
       <div><b class="num">${Math.round(vol).toLocaleString('he-IL')}</b><span>נפח (ק״ג × חזרות)</span></div>
-      <div><b class="num">${mmss(work / 1000)}</b><span>זמן בסטים · מנוחה ${mmss(rest / 1000)}</span></div>
+      <div class="wide"><b class="num">${hms(work)}</b><span>זמן בסטים · מנוחה ${hms(rest)}</span></div>
     </div>
-    ${h.paused > 1000 ? `<p class="small mut" style="margin:0 4px 10px">השהיות: ${human(h.paused / 1000)}</p>` : ''}
     <div class="card" style="padding:6px 10px 10px">
       <table class="rep"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"><col class="c5"><col class="c6"></colgroup>
       <thead><tr><th>סט</th><th>ק״ג</th><th>חזרות</th><th>RIR</th><th>זמן סט</th><th>מנוחה</th></tr></thead>
@@ -818,13 +819,13 @@ function vReport() {
 }
 function shareReport(id) {
   const h = DB.history.find((x) => x.id === id);
-  let t = `${h.name} · ${fullDate(h.start)}\nמשך: ${mmss((h.end - h.start) / 1000)}\n`;
+  let t = `${h.name} · ${fullDate(h.start)}\nזמן אימון כולל: ${hms(h.end - h.start)}${h.paused > 1000 ? ` (כולל ${hms(h.paused)} השהיות)` : ''}\n`;
   h.exercises.forEach((e) => {
     if (!e.rows.length) return;
     t += `\n${e.name} (${e.reps})\n`;
     e.rows.forEach((r) => {
       if (r.skip) { t += `  ${r.set}: דולג\n`; return; }
-      t += `  ${r.set === 'ח' ? 'חימום' : 'סט ' + r.set}: ${kgStr(r.kg)} ק״ג × ${r.reps ?? '—'}${r.rir != null ? ' · RIR ' + (r.rir === 5 ? '5+' : r.rir) : ''} · ${fmtMs(r.dur)}${r.rest != null ? ' · מנוחה ' + fmtMs(r.rest) : ''}\n`;
+      t += `  ${r.warm || r.set === 'ח' ? 'חימום' : 'סט ' + r.set}: ${kgStr(r.kg)} ק״ג × ${r.reps ?? '—'}${r.rir != null ? ' · RIR ' + (r.rir === 5 ? '5+' : r.rir) : ''} · ${fmtMs(r.dur)}${r.rest != null ? ' · מנוחה ' + fmtMs(r.rest) : ''}\n`;
     });
   });
   N.share(t);
