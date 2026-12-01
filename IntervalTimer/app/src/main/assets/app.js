@@ -790,14 +790,10 @@ function drawRun(st) {
     </div>
     <div class="pause-note ${st.paused ? '' : 'hidden'}" id="pn"></div>
     ${tgt}
-    ${st.paused ? `<button class="btn pri full next-big" style="animation:none" onclick="togglePause()">${ICON.play.replace('<svg', '<svg width="22" height="22"')} חזור לאימון</button>` : st.ringing ? `<button class="btn pri full next-big" onclick="N.skip()">הבא ${ICON.skip.replace('<svg', '<svg width="22" height="22"')}</button>
-      ${isRest ? `<button class="btn full sm" style="margin-bottom:16px" onclick="N.addTime(30)">עוד 30 שניות</button>` : ''}` : `
-    <div class="ctrls">
-      ${isRest && st.durMs > 0 ? `<button class="cbtn" onclick="N.addTime(-15)"><span class="num">−15</span></button>` : '<span style="width:60px"></span>'}
-      <button class="cbtn big" onclick="togglePause()">${st.paused ? ICON.play : ICON.pause}</button>
-      ${isRest && st.durMs > 0 ? `<button class="cbtn" onclick="N.addTime(30)"><span class="num">+30</span></button>` : '<span style="width:60px"></span>'}
-    </div>
-    <button class="btn full" onclick="N.skip()" style="margin-bottom:16px">${isRest ? ICON.skip.replace('<svg', '<svg width="18" height="18"') : ICON.check.replace('<svg', '<svg width="18" height="18"')} ${skipLbl}</button>`}
+    ${st.paused ? `<button class="btn pri full next-big" style="animation:none" onclick="togglePause()">${ICON.play.replace('<svg', '<svg width="22" height="22"')} חזור לאימון</button>`
+    : st.ringing ? `<button class="btn pri full next-big" onclick="N.skip()">הבא ${ICON.skip.replace('<svg', '<svg width="22" height="22"')}</button>`
+    : `<div class="ctrls"><button class="cbtn big" onclick="togglePause()">${ICON.pause}</button></div>
+      ${st.durMs > 0 ? '' : `<button class="btn full" onclick="N.skip()" style="margin-bottom:16px">${ICON.check.replace('<svg', '<svg width="18" height="18"')} סיימתי</button>`}`}
     ${body}`;
 }
 function updRun(st) {

@@ -602,24 +602,27 @@ public class TimerService extends Service {
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(openPi());
-        if (logTarget >= 0 && !p) {
-            // rest: type reps / RIR right in the notification, then Next
-            b.addAction(logAction(logTarget, title));
+        // Buttons: paused -> only "back to workout"; "Next" only once the timer has ended (ringing),
+        // or for a set with no timer (manual) where it means "done".
+        if (p) {
             b.addAction(new Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_stat),
-                    getString(rg ? R.string.add30 : R.string.pause), rg ? svcPi(A_ADD30, 4) : svcPi(A_TOGGLE, 1)).build());
-            b.addAction(new Notification.Action.Builder(
-                    Icon.createWithResource(this, R.drawable.ic_stat),
-                    getString(R.string.next), svcPi(A_SKIP, 2)).build());
+                    getString(R.string.resume), svcPi(A_TOGGLE, 1)).build());
         } else {
-            b.addAction(new Notification.Action.Builder(
-                    Icon.createWithResource(this, R.drawable.ic_stat),
-                    getString(rg ? R.string.next : p ? R.string.resume : R.string.pause),
-                    svcPi(rg ? A_SKIP : A_TOGGLE, rg ? 3 : 1)).build());
-            if (!rg && !p) { // paused: only "back to workout"
+            if (logTarget >= 0) b.addAction(logAction(logTarget, title));
+            if (rg) {
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat),
                         getString(R.string.next), svcPi(A_SKIP, 2)).build());
+            } else {
+                b.addAction(new Notification.Action.Builder(
+                        Icon.createWithResource(this, R.drawable.ic_stat),
+                        getString(R.string.pause), svcPi(A_TOGGLE, 1)).build());
+                if (dur <= 0) {
+                    b.addAction(new Notification.Action.Builder(
+                            Icon.createWithResource(this, R.drawable.ic_stat),
+                            getString(R.string.done_set), svcPi(A_SKIP, 2)).build());
+                }
             }
         }
 
