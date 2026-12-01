@@ -59,6 +59,7 @@ public class TimerService extends Service {
     private static final int NID_DONE = 4218;
     public static final long MAX_PAUSE = 5 * 60 * 1000L;
     private static final String DOT = " \u00B7 ";
+    private static final String RLM = "\u200F"; // right-to-left mark
 
     // ---- shared state (guarded by L) ----
     private static final Object L = new Object();
@@ -541,13 +542,15 @@ public class TimerService extends Service {
     }
 
     private Notification build() {
-        String title, label;
+        String title, label, next;
         long rem, el, dur, pausedFor, over;
         boolean p, rg;
         synchronized (L) {
             JSONObject ph = (idx >= 0 && idx < plan.length()) ? plan.optJSONObject(idx) : null;
             title = ph != null ? ph.optString("title", "") : "";
             label = ph != null ? ph.optString("label", "") : "";
+            JSONObject nx = (idx + 1 < plan.length()) ? plan.optJSONObject(idx + 1) : null;
+            next = nx != null ? nx.optString("label", "") : "\u05E1\u05D9\u05D5\u05DD"; // "סיום" after the last timer
             long now = SystemClock.elapsedRealtime();
             el = elapsed(now);
             dur = phaseDur;
@@ -577,16 +580,15 @@ public class TimerService extends Service {
             time = mmss(el);
             crit = time;
         }
-        String text = rg
-                ? getString(R.string.time_up) + DOT + label + DOT + getString(R.string.press_next)
-                : p
-                ? getString(R.string.paused) + DOT + label + DOT + time
-                : label + DOT + time;
+        // top line (right to left): time + current timer  ←  next timer; second line: the exercise
+        String cur = (rg ? "\u23F0 " : p ? "\u23F8 " : "") + time + " " + label;
+        String head = RLM + cur + "  \u2190  " + next;
+        String text = rg ? title + DOT + getString(R.string.press_next) : p ? title + DOT + getString(R.string.paused) : title;
         if (logged != null) text = text + DOT + logged;
 
         Notification.Builder b = new Notification.Builder(this, CH_LIVE)
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle(title)
+                .setContentTitle(head)
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -596,7 +598,7 @@ public class TimerService extends Service {
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
         if (!p) {
-            if (logTarget >= 0) b.addAction(logAction(logTarget, title));
+            if (logTarget >= 0) b.addAction(logAction(logTarget));
             if (rg) {
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat),
@@ -624,7 +626,7 @@ public class TimerService extends Service {
         ex.putBoolean("android.requestPromotedOngoing", true);
         ex.putString("android.shortCriticalText", crit);
         // Xiaomi HyperOS focus notification (Super Island + always-on display)
-        ex.putString("miui.focus.param", focusJson(title, rg ? getString(R.string.time_up) + " \u00B7 " + label : label, time, crit, p));
+        ex.putString("miui.focus.param", focusJson(title, (rg ? "\u23F0 " : p ? "\u23F8 " : "") + label, next, time, crit, head));
         Bundle pics = new Bundle();
         pics.putParcelable("miui.focus.pic_island", Icon.createWithResource(this, R.drawable.ic_island));
         ex.putBundle("miui.focus.pics", pics);
@@ -658,11 +660,11 @@ public class TimerService extends Service {
         return sb.length() > 0 ? "\u2713 " + sb : null;
     }
 
-    private Notification.Action logAction(int target, String exTitle) {
-        String setLabel = "";
+    private Notification.Action logAction(int target) {
+        String setLabel = "", exTitle = "";
         synchronized (L) {
             JSONObject ph = plan.optJSONObject(target);
-            if (ph != null) setLabel = ph.optString("label", "");
+            if (ph != null) { setLabel = ph.optString("label", ""); exTitle = ph.optString("title", ""); } // the set's own exercise
         }
         Intent it = new Intent(this, LogActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
@@ -804,26 +806,25 @@ public class TimerService extends Service {
         else stopSelf();
     }
 
-    private static String focusJson(String title, String label, String time, String crit, boolean p) {
+    /**
+     * Super Island: left of the camera = the next timer; right of the camera = time left, then the current timer's name;
+     * second row = the exercise. (Text is right-to-left: the name is written first so the time sits next to the camera.)
+     */
+    private static String focusJson(String title, String label, String next, String time, String crit, String head) {
         try {
-            String front = p ? "\u23F8 " + label : label;
-            JSONObject textInfo = new JSONObject()
-                    .put("frontTitle", front)
-                    .put("title", time)
-                    .put("content", title)
-                    .put("useHighLight", true);
             JSONObject pic = new JSONObject().put("type", 1).put("pic", "miui.focus.pic_island");
-            JSONObject left = new JSONObject().put("type", 1).put("picInfo", pic).put("textInfo", textInfo);
-            JSONObject right = new JSONObject().put("type", 2)
-                    .put("textInfo", new JSONObject().put("title", crit).put("useHighLight", true));
+            JSONObject left = new JSONObject().put("type", 1).put("picInfo", pic)
+                    .put("textInfo", new JSONObject().put("title", next));
             JSONObject island = new JSONObject()
                     .put("islandProperty", 1)
                     .put("bigIslandArea", new JSONObject()
                             .put("imageTextInfoLeft", left)
-                            .put("textInfo", new JSONObject().put("title", time).put("useHighLight", true)))
+                            .put("textInfo", new JSONObject()
+                                    .put("title", RLM + label + " " + time)
+                                    .put("content", title)
+                                    .put("useHighLight", true)))
                     .put("smallIslandArea", new JSONObject().put("picInfo", pic)
-                            .put("textInfo", new JSONObject().put("title", crit)))
-                    .put("imageTextInfoRight", right);
+                            .put("textInfo", new JSONObject().put("title", crit)));
             JSONObject v2 = new JSONObject()
                     .put("protocol", 1)
                     .put("business", "timer")
@@ -831,17 +832,18 @@ public class TimerService extends Service {
                     .put("updatable", true)
                     .put("ticker", label + " " + time)
                     .put("tickerPic", "miui.focus.pic_island")
-                    .put("aodTitle", label + DOT + time)
+                    .put("aodTitle", head)
                     .put("aodPic", "miui.focus.pic_island")
                     .put("baseInfo", new JSONObject()
                             .put("type", 2)
-                            .put("title", title)
-                            .put("content", label + DOT + time))
+                            .put("title", head)
+                            .put("content", title))
                     .put("param_island", island);
             return new JSONObject().put("param_v2", v2).toString();
         } catch (JSONException e) {
             return "{}";
         }
+    }
     }
 
     private void postDone() {

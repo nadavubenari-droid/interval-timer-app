@@ -313,7 +313,7 @@ function buildPlan(w) {
     for (let s = 0; s < ex.sets; s++) {
       ph.push({ kind: 'work', ex: i, set: s, title: ex.name, label: 'סט ' + ordM(s + 1), dur: ex.work });
       if (s < ex.sets - 1) ph.push({ kind: 'rest', ex: i, set: s, title: ex.name, label: 'הפסקה ' + ordF(s + 1), dur: restFor(ex, s) });
-      else if (!last) ph.push({ kind: 'rest', ex: i, set: s, trans: true, title: ex.name, label: 'הפסקה ' + ordF(s + 1), next: next.name, dur: ex.transition });
+      else if (!last) ph.push({ kind: 'rest', ex: i, set: s, trans: true, title: next.name, label: 'הפסקה', next: next.name, dur: ex.transition }); // the rest between exercises belongs to the next exercise
     }
   });
   return ph;
@@ -790,7 +790,7 @@ function drawRun(st) {
     <div class="row"><button class="ib" onclick="go('home')">${ICON.back}</button><div class="grow"></div>
       <button class="btn ghost sm" onclick="endEarly()">סיום אימון</button></div>
     <div class="prog">${prog}</div>
-    <div class="ex-name">${isRest && p.trans ? 'הבא: ' + esc(p.next) : esc(e.name)}</div>
+    <div class="ex-name">${isRest && p.trans ? esc(p.next) : esc(e.name)}</div>
     <div class="ph-label ${cls}">${esc(p.label)}</div>
     <div class="ring ${cls} ${st.paused ? 'paused' : ''} ${st.ringing ? 'ringing' : ''}" id="ring">
       <svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="45" fill="none" stroke-width="5"/>
