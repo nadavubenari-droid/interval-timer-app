@@ -307,8 +307,8 @@ function buildPlan(w) {
     const last = i === w.exercises.length - 1;
     const next = last ? null : w.exercises[i + 1];
     if (ex.warmup && ex.warmup.on) {
-      ph.push({ kind: 'warm', ex: i, set: -1, title: ex.name, label: 'סט חימום', dur: ex.warmup.work });
-      ph.push({ kind: 'rest', ex: i, set: -1, title: ex.name, label: 'הפסקה אחרי חימום', dur: ex.warmup.rest });
+      ph.push({ kind: 'warm', ex: i, set: -1, title: ex.name, label: 'חימום', dur: ex.warmup.work });
+      ph.push({ kind: 'rest', ex: i, set: -1, title: ex.name, label: 'הפסקה', dur: ex.warmup.rest });
     }
     for (let s = 0; s < ex.sets; s++) {
       ph.push({ kind: 'work', ex: i, set: s, title: ex.name, label: 'סט ' + ordM(s + 1), dur: ex.work });
@@ -444,6 +444,8 @@ function vEdit() {
       <div class="set-line"><div class="lab">זמן עבודה</div>${stepper('bulkWork', null, mmss(bulk().work))}</div>
       <div class="set-line"><div class="lab">הפסקה בין סטים</div>${stepper('bulkRest', null, mmss(bulk().rest))}</div>
       <div class="set-line"><div class="lab">הפסקה בין תרגילים</div>${stepper('bulkTrans', null, mmss(bulk().trans))}</div>
+      <div class="set-line"><div class="lab">זמן חימום<small>0 = עצירה ידנית</small></div>${stepper('bulkWarmWork', null, bulk().warmWork ? mmss(bulk().warmWork) : 'ידני')}</div>
+      <div class="set-line"><div class="lab">הפסקה<small>אחרי החימום</small></div>${stepper('bulkWarmRest', null, mmss(bulk().warmRest))}</div>
       <button class="btn full sm" style="margin-top:12px" onclick="applyBulk()">החל על כל התרגילים</button>
     </div>
     <button class="btn danger full" style="margin-top:20px" onclick="delWorkout()">מחק אימון</button>
@@ -453,14 +455,21 @@ function vEdit() {
 function bulk() {
   const b = DB.settings.bulk || (DB.settings.bulk = {});
   if (b.work == null) b.work = 45; if (b.rest == null) b.rest = 90; if (b.trans == null) b.trans = 120;
+  const L = DB.settings.lastWarm || {};
+  if (b.warmWork == null) b.warmWork = L.work != null ? L.work : 45; if (b.warmRest == null) b.warmRest = L.rest != null ? L.rest : 60;
   return b;
 }
 function bulkWork(d) { bulk().work = Math.max(0, bulk().work + d * 5); save(); render(); }
 function bulkRest(d) { bulk().rest = Math.max(0, bulk().rest + d * 15); save(); render(); }
 function bulkTrans(d) { bulk().trans = Math.max(0, bulk().trans + d * 15); save(); render(); }
+function bulkWarmWork(d) { bulk().warmWork = Math.max(0, bulk().warmWork + d * 5); save(); render(); }
+function bulkWarmRest(d) { bulk().warmRest = Math.max(0, bulk().warmRest + d * 15); save(); render(); }
 async function applyBulk() {
   if (!(await confirmBox('להחיל על כל התרגילים?', 'ההגדרות האישיות של הפסקות לכל סט יימחקו.', 'החל'))) return;
-  W(view.wid).exercises.forEach((e) => { const b = bulk(); e.work = b.work; e.rest = b.rest; e.transition = b.trans; e.restPerSet = []; });
+  const b = bulk();
+  // warm-up times go to every exercise (whether its warm-up is on or off), and become the default for new warm-ups
+  W(view.wid).exercises.forEach((e) => { e.work = b.work; e.rest = b.rest; e.transition = b.trans; e.restPerSet = []; e.warmup.work = b.warmWork; e.warmup.rest = b.warmRest; e.warmup.touched = true; });
+  DB.settings.lastWarm = Object.assign({ reps: '10' }, DB.settings.lastWarm, { work: b.warmWork, rest: b.warmRest });
   save(); render(); toast('עודכן');
 }
 function moveEx(i, d) {
@@ -501,13 +510,13 @@ function vExercise() {
     </div>
     ${e.sets > 1 ? `<div class="sec">הפסקה מותאמת לכל סט</div><div class="card">${perSet}
       ${e.restPerSet.some((x) => x != null) ? `<button class="btn ghost full sm" onclick="exSet('restPerSet',[])">אפס להפסקה הרגילה</button>` : ''}</div>` : ''}
-    <div class="sec">סט חימום</div>
+    <div class="sec">חימום</div>
     <div class="card">
-      <div class="set-line"><div class="lab">הוסף סט חימום</div>${sw(e.warmup.on, "exWarm('on',!curEx().warmup.on)")}</div>
+      <div class="set-line"><div class="lab">הוסף חימום</div>${sw(e.warmup.on, "exWarm('on',!curEx().warmup.on)")}</div>
       ${e.warmup.on ? `
       <div class="set-line"><div class="lab">חזרות חימום</div><div class="step"><input class="v num" value="${esc(e.warmup.reps)}" oninput="exWarm('reps',this.value,true)"></div></div>
       <div class="set-line"><div class="lab">זמן עבודה</div>${stepper('(d)=>exWarm(\'work\',Math.max(0,curEx().warmup.work+d*5))', null, e.warmup.work ? mmss(e.warmup.work) : 'ידני')}</div>
-      <div class="set-line"><div class="lab">הפסקה אחרי חימום</div>${stepper('(d)=>exWarm(\'rest\',Math.max(0,curEx().warmup.rest+d*15))', null, mmss(e.warmup.rest))}</div>` : ''}
+      <div class="set-line"><div class="lab">הפסקה</div>${stepper('(d)=>exWarm(\'rest\',Math.max(0,curEx().warmup.rest+d*15))', null, mmss(e.warmup.rest))}</div>` : ''}
     </div>
     <button class="btn danger full" style="margin-top:20px" onclick="delEx()">מחק תרגיל</button>
   </div>`;
