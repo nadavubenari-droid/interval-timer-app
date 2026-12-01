@@ -70,6 +70,8 @@ function mockBridge() {
       const e = st.running ? el() : 0;
       return JSON.stringify({ running: st.running, finished: st.finished, idx: st.idx, n: st.plan.length, paused: st.paused, ringing: !!st.ringing, overMs: st.ringing ? now() - st.rs : 0, durMs: st.dur, elapsedMs: e, remainingMs: st.dur > 0 ? st.dur - e : 0, pausedForMs: st.paused ? now() - st.pst : 0, pauseLeftMs: st.paused ? 300000 - (now() - st.pst) : 0, records: st.rec });
     },
+    exportFile(name, c) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([c], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => window.onExportDone(true, true), 100); },
+    importFile() { const i = document.createElement('input'); i.type = 'file'; i.onchange = async () => window.onImportFile(await i.files[0].text()); i.click(); },
     saveSettings() {}, keepScreenOn() {}, exit() {}, testBeep() { toast('צפצוף (דמו)'); },
     share(t) { console.log(t); toast('הועתק ללוג'); }, previewSound(n) { toast('▶ ' + n); }, pickRingtone(slot) { setTimeout(() => window.onRingtonePicked(slot, 'content://demo', 'Ringtone demo'), 200); }, islandInfo() { return 'browser mock'; },
     openBattery() {}, openNotifications() {}, openAppInfo() {},
@@ -250,6 +252,33 @@ async function ghRestore(auto) {
   } catch (e) { if (!auto) toast('שחזור נכשל: ' + e.message); }
 }
 
+/* ================= file backup (Drive / any folder) ================= */
+function exportBackup() {
+  const d = new Date();
+  const name = 'interval-timer-backup-' + d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + '.json';
+  N.exportFile(name, backupPayload());
+}
+window.onExportDone = function (ok, chosen) {
+  if (ok) { DB.settings.fileBackupAt = Date.now(); save(true); toast('קובץ הגיבוי נשמר ✓'); if (view.name === 'settings') render(); }
+  else if (chosen) toast('השמירה נכשלה');
+};
+window.onImportFile = async function (text) {
+  let data;
+  try { data = JSON.parse(text); } catch (e) { data = null; }
+  if (!data || !Array.isArray(data.workouts)) { toast('זה לא קובץ גיבוי של טיימר אימון'); return; }
+  const when = data.savedAt ? dateStr(Date.parse(data.savedAt)) : '';
+  const n = (data.history || []).length;
+  if (!(await confirmBox('לשחזר מהקובץ?', `${data.workouts.length} אימונים · ${n} דוחות${when ? ' · נשמר ' + when : ''}. הנתונים הנוכחיים בטלפון יוחלפו.`, 'שחזר'))) return;
+  const keep = DB.settings.gh;
+  DB = data;
+  DB.settings = Object.assign(defaultStore().settings, DB.settings || {});
+  DB.settings.gh = Object.assign({}, defaultStore().settings.gh, keep);
+  DB.history = DB.history || [];
+  save(); syncSettings();
+  toast('שוחזר מהקובץ ✓');
+  go('home');
+};
+
 /* ================= session / plan ================= */
 let S = null; // active session (persisted)
 function saveSession() { store.set('it.session', S ? JSON.stringify(S) : null); }
@@ -354,7 +383,7 @@ function vHome() {
   return `<div class="page">
     <div class="top"><h1>אימונים</h1><button class="ib" onclick="go('settings')">${ICON.gear}</button></div>
     ${banner}${cards}
-    ${!DB.settings.gh.token || !DB.settings.gh.repo ? `<button class="card tap" style="width:100%;text-align:right;display:flex;gap:10px;align-items:center" onclick="go('settings')"><div class="grow"><b>הגדר גיבוי אוטומטי ל-GitHub</b><div class="small mut">כדי שהתבניות, המשקלים וההיסטוריה יישמרו גם אם הטלפון יתאפס</div></div><span class="mut">${ICON.gear.replace('<svg', '<svg width="22" height="22"')}</span></button>` : ''}
+    ${false ? `<button class="card tap" style="width:100%;text-align:right;display:flex;gap:10px;align-items:center" onclick="go('settings')"><div class="grow"><b>הגדר גיבוי אוטומטי ל-GitHub</b><div class="small mut">כדי שהתבניות, המשקלים וההיסטוריה יישמרו גם אם הטלפון יתאפס</div></div><span class="mut">${ICON.gear.replace('<svg', '<svg width="22" height="22"')}</span></button>` : ''}
     <button class="btn ghost full" onclick="addWorkout()">+ אימון חדש</button>
     <div class="sec">היסטוריה</div>
     <div class="card list" style="padding:4px 14px">${hist || '<div class="empty">עוד לא נשמרו אימונים</div>'}</div>
@@ -811,7 +840,13 @@ function vSettings() {
       <div class="set-line"><div class="lab">רטט</div>${sw(s.vibrate, "setS('vibrate')")}</div>
       <div class="btns"><button class="btn sm" onclick="N.testBeep()">בדיקת צפצוף</button><button class="btn sm" onclick="N.openNotifications()">הגדרות התראות</button></div>
     </div>
-    <div class="sec">גיבוי ל-GitHub</div>
+    <div class="sec">גיבוי לקובץ (Google Drive)</div>
+    <div class="card">
+      <p class="small mut" style="margin:0 4px 10px">שומר קובץ עם כל התבניות, המשקלים, ההיסטוריה וההגדרות. בחלון שנפתח בוחרים ☰ ← Drive ותיקייה. עדכוני גרסה לא מוחקים נתונים, אז צריך את זה רק לפני מחיקת האפליקציה או החלפת טלפון.</p>
+      <p class="small dim" style="margin:0 4px 0">${DB.settings.fileBackupAt ? 'נשמר לאחרונה: ' + dateStr(DB.settings.fileBackupAt) : 'עוד לא נשמר קובץ'}</p>
+      <div class="btns"><button class="btn sm pri" onclick="exportBackup()">שמור קובץ גיבוי</button><button class="btn sm" onclick="N.importFile()">שחזר מקובץ</button></div>
+    </div>
+    <div class="sec">גיבוי ל-GitHub (לא חובה)</div>
     <div class="card">
       <div class="field"><label>Personal access token (הרשאת repo)</label><input class="inp num" type="password" value="${esc(g.token)}" placeholder="ghp_…" oninput="DB.settings.gh.token=this.value.trim();save(true)" onchange="ghRestore(true)"></div>
       <div class="field"><label>ריפו לגיבוי (נוצר אוטומטית כפרטי)</label><input class="inp num" value="${esc(g.repo)}" placeholder="nadavubenari-droid/workout-data" oninput="DB.settings.gh.repo=this.value.trim();save(true)" onchange="ghRestore(true)"></div>

@@ -27,6 +27,9 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private static final int REQ_RINGTONE = 77;
+    private static final int REQ_EXPORT = 78;
+    private static final int REQ_IMPORT = 79;
+    private String pendingExport = null;
     private String pickSlot = "Work";
 
     @Override
@@ -86,6 +89,33 @@ public class MainActivity extends Activity {
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_EXPORT) {
+            boolean ok = false;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && pendingExport != null) {
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(data.getData(), "wt")) {
+                    os.write(pendingExport.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    ok = true;
+                } catch (Exception ignored) {
+                }
+            }
+            pendingExport = null;
+            web.evaluateJavascript("window.onExportDone && window.onExportDone(" + ok + "," + (resultCode == RESULT_OK) + ")", null);
+            return;
+        }
+        if (requestCode == REQ_IMPORT) {
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+            String text = null;
+            try (java.io.InputStream is = getContentResolver().openInputStream(data.getData())) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+                text = bo.toString("UTF-8");
+            } catch (Exception ignored) {
+            }
+            web.evaluateJavascript("window.onImportFile && window.onImportFile(" + (text == null ? "null" : JSONObject.quote(text)) + ")", null);
+            return;
+        }
         if (requestCode != REQ_RINGTONE || resultCode != RESULT_OK || data == null) return;
         Uri uri = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
         if (uri == null) return;
@@ -140,6 +170,29 @@ public class MainActivity extends Activity {
             Intent it = new Intent(MainActivity.this, TimerService.class)
                     .setAction(TimerService.A_ADD).putExtra("sec", sec);
             try { startService(it); } catch (Exception ignored) { }
+        }
+
+        @JavascriptInterface
+        public void exportFile(String fileName, String content) {
+            pendingExport = content;
+            runOnUiThread(() -> {
+                Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/json")
+                        .putExtra(Intent.EXTRA_TITLE, fileName);
+                try { startActivityForResult(it, REQ_EXPORT); } catch (Exception ignored) { }
+            });
+        }
+
+        @JavascriptInterface
+        public void importFile() {
+            runOnUiThread(() -> {
+                Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("*/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"});
+                try { startActivityForResult(it, REQ_IMPORT); } catch (Exception ignored) { }
+            });
         }
 
         @JavascriptInterface
