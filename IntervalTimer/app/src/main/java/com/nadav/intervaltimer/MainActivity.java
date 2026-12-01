@@ -213,6 +213,29 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean shareBackup(String content) {
+            java.io.File f = BackupProvider.file(MainActivity.this);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                out.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                return false;
+            }
+            Uri u = BackupProvider.uri();
+            Intent send = new Intent(Intent.ACTION_SEND)
+                    .setType("application/json")
+                    .putExtra(Intent.EXTRA_STREAM, u)
+                    .putExtra(Intent.EXTRA_SUBJECT, BackupProvider.NAME)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(android.content.ClipData.newRawUri(BackupProvider.NAME, u));
+            Intent chooser = Intent.createChooser(send, BackupProvider.NAME)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            runOnUiThread(() -> {
+                try { startActivity(chooser); } catch (Exception ignored) { }
+            });
+            return true;
+        }
+
+        @JavascriptInterface
         public void importFile() {
             runOnUiThread(() -> {
                 Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT)

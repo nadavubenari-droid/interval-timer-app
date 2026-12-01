@@ -70,6 +70,7 @@ function mockBridge() {
       const e = st.running ? el() : 0;
       return JSON.stringify({ running: st.running, finished: st.finished, idx: st.idx, n: st.plan.length, paused: st.paused, ringing: !!st.ringing, overMs: st.ringing ? now() - st.rs : 0, durMs: st.dur, elapsedMs: e, remainingMs: st.dur > 0 ? st.dur - e : 0, pausedForMs: st.paused ? now() - st.pst : 0, pauseLeftMs: st.paused ? 300000 - (now() - st.pst) : 0, records: st.rec });
     },
+    shareBackup(c) { toast('חלון שיתוף (דמו)'); return true; },
     _t: '', backupTarget() { return this._t; }, writeBackup(c) { setTimeout(() => window.onExportDone(true, true, false), 100); }, forgetBackupTarget() { this._t = ''; },
     exportFile(name, c) { this._t = name; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([c], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => window.onExportDone(true, true), 100); },
     importFile() { const i = document.createElement('input'); i.type = 'file'; i.onchange = async () => window.onImportFile(await i.files[0].text()); i.click(); },
@@ -263,6 +264,11 @@ async function exportBackup(newPlace) {
   } else {
     N.exportFile(BACKUP_NAME, backupPayload());
   }
+}
+function shareBackup() {
+  if (!N.shareBackup) return toast('לא נתמך');
+  if (N.shareBackup(backupPayload())) { DB.settings.fileBackupAt = Date.now(); save(true); }
+  else toast('יצירת הקובץ נכשלה');
 }
 window.onExportDone = function (ok, chosen, lost) {
   if (ok) { DB.settings.fileBackupAt = Date.now(); save(true); toast('קובץ הגיבוי נשמר ✓'); if (view.name === 'settings') render(); }
@@ -870,7 +876,8 @@ function vSettings() {
       <p class="small mut" style="margin:0 4px 10px">שומר קובץ עם כל התבניות, המשקלים, ההיסטוריה וההגדרות. בחלון שנפתח בוחרים ☰ ← Drive ותיקייה. עדכוני גרסה לא מוחקים נתונים, אז צריך את זה רק לפני מחיקת האפליקציה או החלפת טלפון.</p>
       <p class="small dim" style="margin:0 4px 0">${DB.settings.fileBackupAt ? 'נשמר לאחרונה: ' + dateStr(DB.settings.fileBackupAt) : 'עוד לא נשמר קובץ'}</p>
       ${bt ? `<p class="small dim" style="margin:4px 4px 0">קובץ: ${esc(bt)}</p>` : ''}
-      <div class="btns"><button class="btn sm pri" onclick="exportBackup()">שמור קובץ גיבוי</button><button class="btn sm" onclick="N.importFile()">שחזר מקובץ</button></div>
+      <div class="btns"><button class="btn sm pri" onclick="exportBackup()">שמור קובץ גיבוי</button><button class="btn sm" onclick="shareBackup()">${ICON.share.replace('<svg', '<svg width="16" height="16"')} שתף גיבוי</button></div>
+      <button class="btn full sm" style="margin-top:10px" onclick="N.importFile()">שחזר מקובץ</button>
       ${bt ? `<button class="btn ghost full sm" style="margin-top:6px" onclick="exportBackup(true)">שמור למיקום אחר</button>` : ''}
     </div>
     <div class="sec">גיבוי ל-GitHub (לא חובה)</div>
