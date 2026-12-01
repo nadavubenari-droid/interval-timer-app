@@ -32,14 +32,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import android.content.ComponentName;
-import android.media.session.MediaController;
-import android.media.session.MediaSessionManager;
-import android.media.session.PlaybackState;
 
 import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Runs the whole workout clock natively so it keeps going with the screen off.
@@ -100,56 +94,12 @@ public class TimerService extends Service {
         }
     };
 
-    private final ArrayList<MediaController> pausedCtl = new ArrayList<>();
-
     private final Runnable abandonFocus = () -> {
         if (afr != null && focusHeld) {
             am.abandonAudioFocusRequest(afr);
             focusHeld = false;
         }
-        resumeOthers();
     };
-
-    public static boolean hasMediaAccess(Context c) {
-        try {
-            NotificationManager nm = c.getSystemService(NotificationManager.class);
-            return nm.isNotificationListenerAccessGranted(new ComponentName(c, MediaListener.class));
-        } catch (Exception e) {
-            return false;
-        }
-    }
-
-    /** Pauses music apps (Spotify, YouTube Music...) through their media sessions. Needs notification access. */
-    private void pauseOthers() {
-        if (!setting("forcePause", true) || !hasMediaAccess(this)) return;
-        try {
-            MediaSessionManager msm = getSystemService(MediaSessionManager.class);
-            List<MediaController> list = msm.getActiveSessions(new ComponentName(this, MediaListener.class));
-            for (MediaController c : list) {
-                if (getPackageName().equals(c.getPackageName())) continue;
-                PlaybackState ps = c.getPlaybackState();
-                if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) {
-                    c.getTransportControls().pause();
-                    pausedCtl.add(c);
-                }
-            }
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void resumeOthers() {
-        if (pausedCtl.isEmpty()) return;
-        boolean resume = setting("resumeMusic", true);
-        for (MediaController c : pausedCtl) {
-            try {
-                if (!resume) continue;
-                PlaybackState ps = c.getPlaybackState();
-                if (ps == null || ps.getState() != PlaybackState.STATE_PLAYING) c.getTransportControls().play();
-            } catch (Exception ignored) {
-            }
-        }
-        pausedCtl.clear();
-    }
 
     private final Runnable loop = new Runnable() {
         @Override
@@ -465,7 +415,6 @@ public class TimerService extends Service {
         h.removeCallbacks(loop);
         abandonFocus.run();
         releaseWake();
-        resumeOthers();
         stopForeground(STOP_FOREGROUND_REMOVE);
         getSystemService(NotificationManager.class).cancel(NID);
         stopSelf();
@@ -760,7 +709,6 @@ public class TimerService extends Service {
     private void requestFocus() {
         boolean resumeMusic = setting("resumeMusic", true);
         if (!focusHeld) {
-            pauseOthers();
             afr = new AudioFocusRequest.Builder(resumeMusic
                     ? AudioManager.AUDIOFOCUS_GAIN_TRANSIENT : AudioManager.AUDIOFOCUS_GAIN)
                     .setAudioAttributes(attrs())

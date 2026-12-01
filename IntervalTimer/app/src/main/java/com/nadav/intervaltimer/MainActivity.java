@@ -143,22 +143,6 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public boolean hasMediaAccess() {
-            return TimerService.hasMediaAccess(MainActivity.this);
-        }
-
-        @JavascriptInterface
-        public void openMediaAccess() {
-            runOnUiThread(() -> {
-                try {
-                    startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-                } catch (Exception e) {
-                    openAppSettings();
-                }
-            });
-        }
-
-        @JavascriptInterface
         public void previewSound(String name, String uri) {
             Sound.play(MainActivity.this, name, uri);
         }

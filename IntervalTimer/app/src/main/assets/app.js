@@ -64,7 +64,6 @@ function mockBridge() {
       if (st.ringing) { if (s > 0) { st.ringing = false; st.dur = el() + s * 1000; } return; }
       st.dur = Math.max(el() + 1000, st.dur + s * 1000);
     },
-    hasMediaAccess() { return false; }, openMediaAccess() { toast('הגדרות גישה להתראות'); },
     stop() { if (st && st.running) { st.rec[st.idx][1] = now(); st.rec[st.idx][2] = st.pa; st.running = false; } },
     getState() {
       if (!st) return JSON.stringify({ running: false, finished: false, idx: -1, n: 0, records: [] });
@@ -108,7 +107,7 @@ function defaultStore() {
       ] },
     ],
     history: [],
-    settings: { resumeMusic: true, ticks: true, vibrate: true, ringLoop: true, forcePause: true, soundWork: 'beep', soundRest: 'beep', uriWork: '', uriRest: '', nameWork: '', nameRest: '', gh: { token: '', repo: '', path: 'interval-timer-data.json', auto: true, last: 0 } },
+    settings: { resumeMusic: true, ticks: true, vibrate: true, ringLoop: true, soundWork: 'beep', soundRest: 'beep', uriWork: '', uriRest: '', nameWork: '', nameRest: '', gh: { token: '', repo: '', path: 'interval-timer-data.json', auto: true, last: 0 } },
   };
 }
 
@@ -154,7 +153,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 window.addEventListener('pagehide', flushBackup);
 function syncSettings() {
   const s = DB.settings;
-  try { N.saveSettings(JSON.stringify({ resumeMusic: s.resumeMusic, ticks: s.ticks, vibrate: s.vibrate, ringLoop: s.ringLoop, forcePause: s.forcePause, soundWork: s.soundWork, soundRest: s.soundRest, uriWork: s.uriWork, uriRest: s.uriRest })); } catch (e) {}
+  try { N.saveSettings(JSON.stringify({ resumeMusic: s.resumeMusic, ticks: s.ticks, vibrate: s.vibrate, ringLoop: s.ringLoop, soundWork: s.soundWork, soundRest: s.soundRest, uriWork: s.uriWork, uriRest: s.uriRest })); } catch (e) {}
 }
 const W = (id) => DB.workouts.find((w) => w.id === id);
 
@@ -799,14 +798,6 @@ function vSettings() {
       <div class="set-line"><div class="lab">צפצופי 3-2-1 לפני סוף</div>${sw(s.ticks, "setS('ticks')")}</div>
       <div class="set-line"><div class="lab">רטט</div>${sw(s.vibrate, "setS('vibrate')")}</div>
       <div class="btns"><button class="btn sm" onclick="N.testBeep()">בדיקת צפצוף</button><button class="btn sm" onclick="N.openNotifications()">הגדרות התראות</button></div>
-    </div>
-    <div class="sec">עצירת מוזיקה</div>
-    <div class="card">
-      <div class="set-line"><div class="lab">עצור אפליקציות מוזיקה בסוף טיימר<small>Spotify, YouTube Music וכל נגן שמופיע באי</small></div>${sw(s.forcePause, "setS('forcePause')")}</div>
-      ${s.forcePause ? (N.hasMediaAccess && N.hasMediaAccess()
-        ? `<p class="small" style="margin:10px 4px 0;color:var(--rest)">✓ ההרשאה פעילה</p>`
-        : `<p class="small mut" style="margin:10px 4px 8px">צריך לאשר "גישה להתראות" ל"טיימר אימון" כדי לשלוט בנגנים אחרים. אם האפשרות אפורה: פרטי אפליקציה ← ⋮ ← "אפשר הגדרות מוגבלות", ואז לנסות שוב.</p>
-           <div class="btns" style="margin-top:0"><button class="btn sm pri" onclick="N.openMediaAccess()">תן הרשאה</button><button class="btn sm" onclick="N.openAppInfo()">פרטי אפליקציה</button></div>`) : ''}
     </div>
     <div class="sec">גיבוי ל-GitHub</div>
     <div class="card">
