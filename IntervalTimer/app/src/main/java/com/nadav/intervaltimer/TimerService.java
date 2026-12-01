@@ -51,6 +51,7 @@ public class TimerService extends Service {
     public static final String A_TEST = "it.TEST";
     public static final String A_LOG = "it.LOG";
     public static final String A_ADD30 = "it.ADD30";
+    public static final String A_LOGALL = "it.LOGALL";
 
     private static final String CH_LIVE = "live_timer";
     private static final String CH_DONE = "workout_done";
@@ -160,6 +161,9 @@ public class TimerService extends Service {
                         if (wasRinging) releaseFocusSoon(250);
                     }
                 }
+                break;
+            case A_LOGALL:
+                logAll(it.getStringExtra("data"));
                 break;
             case A_ADD30:
                 addTime(30);
@@ -682,6 +686,68 @@ public class TimerService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Action.Builder(
                 Icon.createWithResource(this, R.drawable.ic_stat), getString(R.string.log_set), pi).build();
+    }
+
+    /** All loggable sets (warm-ups + work sets) with planned/entered weight, reps, RIR for the popup table. */
+    public static JSONArray logRows() {
+        JSONArray out = new JSONArray();
+        synchronized (L) {
+            for (int i = 0; i < plan.length(); i++) {
+                JSONObject ph = plan.optJSONObject(i);
+                if (ph == null || "rest".equals(ph.optString("kind"))) continue;
+                try {
+                    JSONObject o = new JSONObject()
+                            .put("i", i)
+                            .put("title", ph.optString("title"))
+                            .put("set", ph.optInt("set", 0))
+                            .put("done", i < idx || (i == idx && !running));
+                    JSONObject e = nlogs.optJSONObject(String.valueOf(i));
+                    double kg = e != null && e.has("kg") ? e.optDouble("kg") : ph.optDouble("kg", -1);
+                    if (!Double.isNaN(kg) && kg >= 0) o.put("kg", kg);
+                    if (e != null && e.has("reps")) o.put("reps", e.optInt("reps"));
+                    if (e != null && e.has("rir")) o.put("rir", e.optInt("rir"));
+                    out.put(o);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return out;
+    }
+
+    public static void setKg(int target, double kg) {
+        synchronized (L) {
+            try {
+                JSONObject e = nlogs.optJSONObject(String.valueOf(target));
+                if (e == null) { e = new JSONObject(); nlogs.put(String.valueOf(target), e); }
+                if (kg >= 0) e.put("kg", kg); else e.remove("kg");
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void logAll(String json) {
+        try {
+            JSONArray arr = new JSONArray(json == null ? "[]" : json);
+            long now = System.currentTimeMillis();
+            synchronized (L) {
+                for (int k = 0; k < arr.length(); k++) {
+                    JSONObject c = arr.optJSONObject(k);
+                    if (c == null) continue;
+                    String key = String.valueOf(c.optInt("i"));
+                    JSONObject e = nlogs.optJSONObject(key);
+                    if (e == null) { e = new JSONObject(); nlogs.put(key, e); }
+                    if (c.has("kg")) e.put("kg", c.optDouble("kg"));
+                    int rp = c.optInt("reps", -1), ri = c.optInt("rir", -1);
+                    if (rp >= 0) e.put("reps", rp); else e.remove("reps");
+                    if (ri >= 0) e.put("rir", ri); else e.remove("rir");
+                    e.remove("app");
+                    e.put("t", now);
+                }
+            }
+            persistState();
+        } catch (Exception ignored) {
+        }
+        if (isRunning()) postNotif(); else stopSelf();
     }
 
     /** {reps, rir}, -1 = empty */

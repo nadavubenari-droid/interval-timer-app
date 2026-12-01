@@ -582,7 +582,7 @@ function startWorkout() {
   const plan = buildPlan(w);
   S = { wid: w.id, name: w.name, ex: clone(w.exercises), plan, kg, logs: {}, start: Date.now() };
   saveSession();
-  N.start(JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind }))));
+  N.start(JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind, set: p.set, kg: p.kind === 'rest' ? null : plannedKg(p) }))));
   N.keepScreenOn(true);
   setTimeout(() => go('run'), 120);
 }
@@ -846,14 +846,15 @@ function mergeNativeLogs(st) {
   for (const k of Object.keys(st.nlogs)) {
     const e = st.nlogs[k], l = S.logs[k] || (S.logs[k] = { reps: null, rir: null, t: 0 });
     if ((e.t || 0) <= (l.nt || 0)) continue;
-    if (e.reps != null) l.reps = e.reps;
-    if (e.rir != null) l.rir = e.rir;
+    l.reps = e.reps != null ? e.reps : null;
+    l.rir = e.rir != null ? e.rir : null;
+    if (e.kg != null) { const p = S.plan[k], kk = p && S.kg[p.ex]; if (kk) { if (p.set < 0) kk.warm = e.kg; else kk.sets[p.set] = e.kg; } }
     l.nt = e.t; changed = true;
     const ri = $('#lr-' + k), ii = $('#li-' + k);
     if (ri && document.activeElement !== ri) ri.value = l.reps ?? '';
     if (ii && document.activeElement !== ii) ii.value = l.rir ?? '';
   }
-  if (changed) saveSession();
+  if (changed) { saveSession(); lastIdx = -2; } // redraw so weights/fields show the popup's edits
 }
 function nextKg(i, d) {
   const p = S.plan[i]; const k = S.kg[p.ex];
@@ -861,6 +862,7 @@ function nextKg(i, d) {
   const v = Math.max(0, Math.round((cur + d * 2.5) * 100) / 100);
   if (p.set < 0) k.warm = v; else k.sets[p.set] = v;
   saveSession(); $('#nkg').textContent = kgStr(v);
+  try { if (N.setKg) N.setKg(i, v); } catch (e) {}
 }
 async function endEarly() {
   if (!(await confirmBox('לסיים את האימון עכשיו?', 'הדוח יכלול את מה שבוצע עד עכשיו.', 'סיים'))) return;

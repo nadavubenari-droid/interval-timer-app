@@ -250,6 +250,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setKg(int target, double kg) {
+            TimerService.setKg(target, kg);
+        }
+
+        @JavascriptInterface
         public void pickScreenshot() {
             runOnUiThread(() -> {
                 Intent it;

@@ -9,6 +9,11 @@
     <string name="log_set">✎ רשום סט</string>
     <string name="log_reps_done">חזרות שביצעתי</string>
     <string name="save">שמור</string>
+    <string name="log_title">רישום סטים</string>
+    <string name="col_set">סט</string>
+    <string name="col_kg">ק״ג</string>
+    <string name="col_reps">חזרות</string>
+    <string name="warmup">חימום</string>
     <string name="cancel">ביטול</string>
     <string name="add30">+30 שנ׳</string>
     <string name="next">הבא ▸</string>
