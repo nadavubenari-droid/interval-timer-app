@@ -600,9 +600,9 @@ public class TimerService extends Service {
             time = mmss(el);
             crit = time;
         }
-        // top line (right to left): time + current timer  ←  next timer; second line: the exercise
+        // top line: time + current timer; second line: the exercise
         String cur = (rg ? "\u23F0 " : p ? "\u23F8 " : "") + time + " " + label;
-        String head = RLM + cur + "  \u2190  " + next;
+        String head = RLM + cur;
         String text = rg ? title + DOT + getString(R.string.press_next) : p ? title + DOT + getString(R.string.paused) : title;
         if (logged != null) text = text + DOT + logged;
 
@@ -827,14 +827,13 @@ public class TimerService extends Service {
     }
 
     /**
-     * Super Island: left of the camera = the next timer; right of the camera = time left, then the current timer's name;
+     * Super Island: icon left of the camera; right of the camera = time left, then the current timer's name;
      * second row = the exercise. (Text is right-to-left: the name is written first so the time sits next to the camera.)
      */
     private static String focusJson(String title, String label, String next, String time, String crit, String head) {
         try {
             JSONObject pic = new JSONObject().put("type", 1).put("pic", "miui.focus.pic_island");
-            JSONObject left = new JSONObject().put("type", 1).put("picInfo", pic)
-                    .put("textInfo", new JSONObject().put("title", next));
+            JSONObject left = new JSONObject().put("type", 1).put("picInfo", pic);
             JSONObject island = new JSONObject()
                     .put("islandProperty", 1)
                     .put("bigIslandArea", new JSONObject()
