@@ -50,6 +50,7 @@ public class TimerService extends Service {
     public static final String A_STOP = "it.STOP";
     public static final String A_TEST = "it.TEST";
     public static final String A_LOG = "it.LOG";
+    public static final String A_ADD30 = "it.ADD30";
 
     private static final String CH_LIVE = "live_timer";
     private static final String CH_DONE = "workout_done";
@@ -159,6 +160,9 @@ public class TimerService extends Service {
                         if (wasRinging) releaseFocusSoon(250);
                     }
                 }
+                break;
+            case A_ADD30:
+                addTime(30);
                 break;
             case A_LOG:
                 logFromNotification(it);
@@ -596,8 +600,10 @@ public class TimerService extends Service {
                 .setContentIntent(openPi());
         if (logTarget >= 0 && !p) {
             // rest: type reps / RIR right in the notification, then Next
-            b.addAction(logAction("reps", R.string.log_reps, logTarget, 20));
-            b.addAction(logAction("rir", R.string.log_rir, logTarget, 21));
+            b.addAction(logAction(logTarget, title));
+            b.addAction(new Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_stat),
+                    getString(rg ? R.string.add30 : R.string.pause), rg ? svcPi(A_ADD30, 4) : svcPi(A_TOGGLE, 1)).build());
             b.addAction(new Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_stat),
                     getString(R.string.next), svcPi(A_SKIP, 2)).build());
@@ -663,22 +669,65 @@ public class TimerService extends Service {
         return sb.length() > 0 ? "\u2713 " + sb : null;
     }
 
-    private Notification.Action logAction(String field, int labelRes, int target, int req) {
-        Intent it = new Intent(this, TimerService.class).setAction(A_LOG)
-                .putExtra("field", field).putExtra("target", target);
-        PendingIntent pi = PendingIntent.getService(this, req, it,
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        android.app.RemoteInput ri = new android.app.RemoteInput.Builder("val")
-                .setLabel(getString(labelRes))
-                .build();
+    private Notification.Action logAction(int target, String exTitle) {
+        String setLabel = "";
+        synchronized (L) {
+            JSONObject ph = plan.optJSONObject(target);
+            if (ph != null) setLabel = ph.optString("label", "");
+        }
+        Intent it = new Intent(this, LogActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .putExtra("target", target).putExtra("title", exTitle).putExtra("label", setLabel);
+        PendingIntent pi = PendingIntent.getActivity(this, 20 + (target % 50), it,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         return new Notification.Action.Builder(
-                Icon.createWithResource(this, R.drawable.ic_stat), getString(labelRes), pi)
-                .addRemoteInput(ri)
-                .setAllowGeneratedReplies(false)
-                .build();
+                Icon.createWithResource(this, R.drawable.ic_stat), getString(R.string.log_set), pi).build();
+    }
+
+    /** {reps, rir}, -1 = empty */
+    public static int[] getLog(int target) {
+        synchronized (L) {
+            JSONObject e = nlogs.optJSONObject(String.valueOf(target));
+            if (e == null) return new int[]{-1, -1};
+            return new int[]{e.has("reps") ? e.optInt("reps") : -1, e.has("rir") ? e.optInt("rir") : -1};
+        }
+    }
+
+    /** values typed in the app, so the popup shows them too */
+    public static void setLog(int target, int reps, int rir) {
+        synchronized (L) {
+            try {
+                JSONObject e = nlogs.optJSONObject(String.valueOf(target));
+                if (e == null) { e = new JSONObject(); nlogs.put(String.valueOf(target), e); }
+                if (reps >= 0) e.put("reps", reps); else e.remove("reps");
+                if (rir >= 0) e.put("rir", rir); else e.remove("rir");
+                e.put("app", true);
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void logFromNotification(Intent it) {
+        if (it.hasExtra("reps") || it.hasExtra("rir")) {
+            int target = it.getIntExtra("target", -1);
+            int rp = it.getIntExtra("reps", -1), ri = it.getIntExtra("rir", -1);
+            if (target >= 0) {
+                synchronized (L) {
+                    try {
+                        JSONObject e = nlogs.optJSONObject(String.valueOf(target));
+                        if (e == null) { e = new JSONObject(); nlogs.put(String.valueOf(target), e); }
+                        if (rp >= 0) e.put("reps", rp); else e.remove("reps");
+                        if (ri >= 0) e.put("rir", ri); else e.remove("rir");
+                        e.remove("app");
+                        e.put("t", System.currentTimeMillis());
+                    } catch (Exception ignored) {
+                    }
+                }
+                persistState();
+            }
+            if (isRunning()) postNotif(); else stopSelf();
+            return;
+        }
         Bundle r = android.app.RemoteInput.getResultsFromIntent(it);
         String field = it.getStringExtra("field");
         int target = it.getIntExtra("target", -1);

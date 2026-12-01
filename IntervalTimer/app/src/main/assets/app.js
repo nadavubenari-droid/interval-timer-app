@@ -837,6 +837,7 @@ function setLog(i, k, raw) {
   l[k] = d === '' ? null : (k === 'rir' ? Math.min(5, +d) : +d);
   l.t = Date.now();
   saveSession();
+  try { if (N.setLog) N.setLog(+i, l.reps ?? -1, l.rir ?? -1); } catch (e) {}
 }
 /* values typed into the notification during the rest */
 function mergeNativeLogs(st) {

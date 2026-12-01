@@ -33,6 +33,17 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".LogActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.nadav.intervaltimer.log"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+
         <provider
             android:name=".BackupProvider"
             android:authorities="com.nadav.intervaltimer.backup"

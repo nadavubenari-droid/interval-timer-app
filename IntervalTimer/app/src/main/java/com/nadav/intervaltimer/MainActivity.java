@@ -245,6 +245,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void setLog(int target, int reps, int rir) {
+            TimerService.setLog(target, reps, rir);
+        }
+
+        @JavascriptInterface
         public void pickScreenshot() {
             runOnUiThread(() -> {
                 Intent it;
