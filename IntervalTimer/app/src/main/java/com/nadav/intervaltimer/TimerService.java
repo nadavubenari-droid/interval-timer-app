@@ -844,7 +844,6 @@ public class TimerService extends Service {
             return "{}";
         }
     }
-    }
 
     private void postDone() {
         Notification n = new Notification.Builder(this, CH_DONE)
