@@ -744,9 +744,8 @@ public class TimerService extends Service {
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
         if (!p) {
-            // invisible wide spaces stretch the buttons across the card so the touch area is as big as possible
-            int nActs = (logTarget >= 0 ? 1 : 0) + ((rg || dur <= 0) ? 1 : 0);
-            int padN = nActs <= 1 ? 9 : 3;
+            // HyperOS trims/cuts padded labels, so buttons keep their plain text
+            int padN = 0;
             if (logTarget >= 0) b.addAction(new Notification.Action.Builder(
                     Icon.createWithResource(this, R.drawable.ic_stat),
                     pad(getString(R.string.log_set), padN), logPi(logTarget)).build());
