@@ -713,7 +713,8 @@ public class TimerService extends Service {
             crit = "\u23F0-" + (os < 100 ? String.valueOf(os) : mmss(os * 1000));
         } else if (p) {
             time = mmss(pausedFor);
-            crit = "II";
+            long ps = pausedFor / 1000; // how long it has been paused, next to the pause symbol
+            crit = "\u23F8" + (ps < 100 ? String.valueOf(ps) : mmss(pausedFor));
         } else if (dur > 0) {
             long s = ceilSec(rem);
             time = mmss(s * 1000);
