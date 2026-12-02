@@ -1158,8 +1158,8 @@ function vSettings() {
     <div class="sec">אי דינמי ורקע</div>
     <div class="card">
       <div class="set-line"><div class="lab">שניות באי מתעדכנות כל שנייה<small>כבוי = כפתורי ההתראה מגיבים גם ללחיצה איטית, והטיימר בהתראה סופר לבד. ייתכן שהאי יציג פחות פרטים.</small></div>${sw(s.liveSeconds, "setS('liveSeconds')")}</div>
-      <p class="small mut" style="margin:0 4px 10px">אם הטיימר לא מופיע באי: הגדרות ← התראות ← Super Island ← אפשר ל"טיימר אימון". כדי שהטיימר לא ייעצר עם מסך כבוי, אפשר פעילות ברקע ללא הגבלה.</p>
-      <div class="btns"><button class="btn sm" onclick="N.openBattery()">סוללה ללא הגבלה</button><button class="btn sm" onclick="N.openAppInfo()">פרטי אפליקציה</button></div>
+      <p class="small mut" style="margin:0 4px 10px">אם הטיימר לא מופיע באי: "הגדרות התראות" למטה ← לוודא ש-<b>Notification spotlight</b> ו-<b>Live updates</b> דלוקים. כדי שהטיימר לא ייעצר עם מסך כבוי: "סוללה ללא הגבלה".</p>
+      <div class="btns"><button class="btn sm" onclick="N.openNotifications()">הגדרות התראות</button><button class="btn sm" onclick="N.openBattery()">סוללה ללא הגבלה</button></div>
       <button class="btn ghost full sm" style="margin-top:8px" onclick="diag()">בדיקת תמיכה</button>
       <pre class="diag" id="diag"></pre>
     </div>
