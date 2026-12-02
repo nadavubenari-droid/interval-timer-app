@@ -187,8 +187,14 @@ public class MainActivity extends Activity {
     public class Bridge {
         @JavascriptInterface
         public void start(String planJson) {
+            startAt(planJson, 0);
+        }
+
+        /** start the workout from a chosen point in the plan */
+        @JavascriptInterface
+        public void startAt(String planJson, int startIdx) {
             Intent it = new Intent(MainActivity.this, TimerService.class)
-                    .setAction(TimerService.A_START).putExtra("plan", planJson);
+                    .setAction(TimerService.A_START).putExtra("plan", planJson).putExtra("startIdx", startIdx);
             startForegroundService(it);
         }
 

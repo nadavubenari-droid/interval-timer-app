@@ -57,7 +57,8 @@ function mockBridge() {
   }, 100);
   return {
     mock: true,
-    start(p) { const plan = JSON.parse(p); st = { plan, idx: 0, running: true, finished: false, paused: false, rec: plan.map(() => [0, 0, 0]) }; begin(); },
+    start(p) { this.startAt(p, 0); },
+    startAt(p, k) { const plan = JSON.parse(p); st = { plan, idx: k > 0 && k < plan.length ? k : 0, running: true, finished: false, paused: false, rec: plan.map(() => [0, 0, 0]) }; begin(); },
     pause() { if (st && st.running && !st.paused && !st.ringing) { st.paused = true; st.pst = now(); } },
     resume() { if (st && st.paused) { st.pa += now() - st.pst; st.paused = false; } },
     skip() { if (st && st.running) { st.ringing = false; end(); } },
@@ -588,15 +589,38 @@ function persistPrep() {
 }
 const num = (v) => { if (v === '' || v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
 
+/* "start workout" first asks where in the workout to begin */
 function startWorkout() {
+  const w = W(view.wid);
+  const plan = buildPlan(w);
+  let rows = '', lastEx = -1;
+  plan.forEach((p, k) => {
+    if (p.kind === 'rest') return;
+    const e = w.exercises[p.ex];
+    if (p.ex !== lastEx) {
+      rows += `<div class="sec" style="margin:14px 4px 6px;display:flex;align-items:center;gap:8px"><i class="dot" style="background:${e.color}"></i>${esc(e.name)}</div>`;
+      lastEx = p.ex;
+    }
+    rows += `<button class="item" style="width:100%;text-align:right" onclick="closeModal();doStart(${k})"><div class="grow t">${esc(p.label)}</div><span class="mut small">התחל מכאן ▸</span></button>`;
+  });
+  const md = $('#modal');
+  md.innerHTML = `<div class="sheet"><h3>מאיפה להתחיל?</h3>
+    <button class="btn pri full" style="margin:6px 0 4px" onclick="closeModal();doStart(0)">${ICON.play.replace('<svg', '<svg width="18" height="18"')} מההתחלה</button>
+    <div class="list" style="max-height:55vh;overflow:auto">${rows}</div>
+    <button class="btn full" style="margin-top:10px" onclick="closeModal()">ביטול</button></div>`;
+  md.classList.remove('hidden');
+  md.onclick = (ev) => { if (ev.target === md) closeModal(); };
+}
+function doStart(startIdx) {
   const w = W(view.wid);
   const kg = view.kg.map((k) => ({ warm: num(k.warm), sets: k.sets.map(num) }));
   w.exercises.forEach((e, i) => { e.weights = kg[i].sets.slice(); e.warmKg = kg[i].warm; });
   save();
   const plan = buildPlan(w);
-  S = { wid: w.id, name: w.name, ex: clone(w.exercises), plan, kg, logs: {}, start: Date.now() };
+  S = { wid: w.id, name: w.name, ex: clone(w.exercises), plan, kg, logs: {}, start: Date.now(), startIdx: startIdx || 0 };
   saveSession();
-  N.start(JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind, set: p.set, kg: p.kind === 'rest' ? null : plannedKg(p) }))));
+  const nplan = JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind, set: p.set, kg: p.kind === 'rest' ? null : plannedKg(p) })));
+  if (N.startAt) N.startAt(nplan, startIdx || 0); else N.start(nplan);
   N.keepScreenOn(true);
   setTimeout(() => go('run'), 120);
 }
@@ -1013,6 +1037,7 @@ function finalize() {
     const r = rec[i];
     if (r && r[0]) { first = first ?? r[0]; last = Math.max(last || 0, r[1] || now); paused += r[2] || 0; }
     if (p.kind === 'rest') return;
+    if (i < (S.startIdx || 0)) return; // before the chosen starting point
     const next = S.plan[i + 1];
     const log = S.logs[i] || {};
     const done = !!(r && r[0]);

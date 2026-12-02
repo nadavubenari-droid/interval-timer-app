@@ -147,7 +147,7 @@ public class TimerService extends Service {
         }
         switch (a) {
             case A_START:
-                startPlan(it.getStringExtra("plan"));
+                startPlan(it.getStringExtra("plan"), it.getIntExtra("startIdx", 0));
                 break;
             case A_PAUSE:
                 doPause();
@@ -248,7 +248,7 @@ public class TimerService extends Service {
         return Math.max(0, e);
     }
 
-    private void startPlan(String json) {
+    private void startPlan(String json, int startIdx) {
         synchronized (L) {
             try {
                 plan = new JSONArray(json == null ? "[]" : json);
@@ -264,7 +264,7 @@ public class TimerService extends Service {
             finished = false;
             paused = false;
             ringing = false;
-            idx = 0;
+            idx = (startIdx > 0 && startIdx < n) ? startIdx : 0; // chosen starting point
             if (running) beginPhase(SystemClock.elapsedRealtime());
         }
         Notification nt = build();
