@@ -707,9 +707,10 @@ public class TimerService extends Service {
         String time;
         String crit;
         if (rg) {
-            time = "+" + mmss(over);
-            long os = over / 1000; // seconds the alarm has been ringing, next to the clock emoji
-            crit = "\u23F0" + (os < 100 ? String.valueOf(os) : mmss(over));
+            // the timer keeps going below zero while it rings: -1, -2, -3...
+            long os = Math.max(1, (long) Math.ceil(over / 1000.0));
+            time = "-" + mmss(os * 1000);
+            crit = "\u23F0-" + (os < 100 ? String.valueOf(os) : mmss(os * 1000));
         } else if (p) {
             time = mmss(pausedFor);
             crit = "II";

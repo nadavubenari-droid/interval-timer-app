@@ -847,7 +847,7 @@ function updRun(st) {
   const C = 282.74;
   if (RD && st.durMs > 0) st = Object.assign({}, st, { ringing: false, remainingMs: RD.rem });
   if (st.ringing) {
-    tm.textContent = '+' + fmtMs(st.overMs);
+    tm.textContent = '-' + mmss(Math.max(1, Math.ceil(st.overMs / 1000)));
     fg.style.strokeDashoffset = '0';
     sub.textContent = 'הזמן נגמר · לחץ הבא';
     placeKnob(0);
