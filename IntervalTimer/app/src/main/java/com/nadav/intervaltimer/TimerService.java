@@ -620,8 +620,7 @@ public class TimerService extends Service {
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                // during a rest the whole card opens the log table (a much bigger target than the small button)
-                .setContentIntent(logTarget >= 0 && !p ? logPi(logTarget) : openPi());
+                .setContentIntent(openPi());
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
         if (!p) {
@@ -653,7 +652,18 @@ public class TimerService extends Service {
         ex.putBoolean("android.requestPromotedOngoing", true);
         ex.putString("android.shortCriticalText", crit);
         // Xiaomi HyperOS focus notification (Super Island + always-on display)
-        ex.putString("miui.focus.param", focusJson(title, (rg ? "\u23F0 " : p ? "\u23F8 " : "") + label, next, time, crit, head));
+        // HyperOS draws this as a real filled button in the island card (bigger, visible tap area)
+        String btnKey = null, btnTitle = null;
+        PendingIntent btnPi = null;
+        if (!p && rg) { btnKey = "miui.focus.action_next"; btnTitle = getString(R.string.next); btnPi = svcPi(A_SKIP, 2); }
+        else if (!p && logTarget >= 0) { btnKey = "miui.focus.action_log"; btnTitle = getString(R.string.log_set); btnPi = logPi(logTarget); }
+        ex.putString("miui.focus.param", focusJson(title, (rg ? "\u23F0 " : p ? "\u23F8 " : "") + label, next, time, crit, head, btnKey, btnTitle));
+        if (btnKey != null) {
+            Bundle acts = new Bundle();
+            acts.putParcelable(btnKey, new Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_stat), btnTitle, btnPi).build());
+            ex.putBundle("miui.focus.actions", acts);
+        }
         Bundle pics = new Bundle();
         pics.putParcelable("miui.focus.pic_island", Icon.createWithResource(this, R.drawable.ic_island));
         ex.putBundle("miui.focus.pics", pics);
@@ -850,7 +860,8 @@ public class TimerService extends Service {
      * Super Island: icon left of the camera; right of the camera = time left, then the current timer's name;
      * second row = the exercise. (Text is right-to-left: the name is written first so the time sits next to the camera.)
      */
-    private static String focusJson(String title, String label, String next, String time, String crit, String head) {
+    private static String focusJson(String title, String label, String next, String time, String crit, String head,
+                                    String btnKey, String btnTitle) {
         try {
             JSONObject pic = new JSONObject().put("type", 1).put("pic", "miui.focus.pic_island");
             JSONObject left = new JSONObject().put("type", 1).put("picInfo", pic);
@@ -880,6 +891,20 @@ public class TimerService extends Service {
                             .put("title", head)
                             .put("content", title))
                     .put("param_island", island);
+            if (btnKey != null) {
+                JSONObject act = new JSONObject()
+                        .put("action", btnKey)
+                        .put("actionTitle", btnTitle)
+                        .put("actionTitleColor", "#1A0F16")
+                        .put("actionTitleColorDark", "#1A0F16")
+                        .put("actionBgColor", "#E58AB4")
+                        .put("actionBgColorDark", "#E58AB4")
+                        .put("actionBColor", "#E58AB4");
+                v2.put("hintInfo", new JSONObject()
+                        .put("type", 1)
+                        .put("title", head)
+                        .put("actionInfo", act));
+            }
             return new JSONObject().put("param_v2", v2).toString();
         } catch (JSONException e) {
             return "{}";
