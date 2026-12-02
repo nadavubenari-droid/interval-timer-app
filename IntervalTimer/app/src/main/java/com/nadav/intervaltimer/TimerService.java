@@ -54,6 +54,7 @@ public class TimerService extends Service {
     public static final String A_ADD30 = "it.ADD30";
     public static final String A_LOGALL = "it.LOGALL";
     public static final String A_REFRESH = "it.REFRESH";
+    public static final String A_RESTORE = "it.RESTORE";
 
     private static final String CH_LIVE = "live_timer";
     private static final String CH_DONE = "workout_done";
@@ -136,8 +137,13 @@ public class TimerService extends Service {
     public int onStartCommand(Intent it, int flags, int startId) {
         String a = it != null ? it.getAction() : null;
         if (a == null) {
-            if (!isRunning()) stopSelf();
+            // restarted by the system after the process was killed: pick the workout up again
+            if (!isRunning() && !resumeFromSnapshot()) stopSelf();
             return START_NOT_STICKY;
+        }
+        if (A_RESTORE.equals(a)) {
+            if (!resumeFromSnapshot()) stopSelf();
+            return START_STICKY;
         }
         switch (a) {
             case A_START:
@@ -494,6 +500,7 @@ public class TimerService extends Service {
     }
 
     private void persistState() {
+        saveSnapshot();
         try {
             getSharedPreferences("it", MODE_PRIVATE).edit().putString("last_state", stateJson()).apply();
         } catch (Exception ignored) {
@@ -562,10 +569,116 @@ public class TimerService extends Service {
     }
 
     private void postNotif() {
+        saveSnapshot();
         try {
             getSystemService(NotificationManager.class).notify(NID, build());
         } catch (Exception ignored) {
         }
+    }
+
+    // ================= survive app updates / process restarts =================
+
+    /** Full running state with wall-clock times, so it can be rebuilt in a new process. */
+    private void saveSnapshot() {
+        try {
+            JSONObject o = new JSONObject();
+            synchronized (L) {
+                long nowE = SystemClock.elapsedRealtime(), nowW = System.currentTimeMillis();
+                o.put("running", running);
+                if (running) {
+                    o.put("plan", plan.toString()).put("idx", idx).put("paused", paused).put("ringing", ringing)
+                            .put("ringKind", ringKind).put("phaseDur", phaseDur).put("pausedAccum", pausedAccum)
+                            .put("phaseStartW", nowW - (nowE - phaseStart))
+                            .put("pauseStartW", nowW - (nowE - pauseStart))
+                            .put("ringStartW", nowW - (nowE - ringStart))
+                            .put("savedW", nowW);
+                    JSONArray rs = new JSONArray(), re = new JSONArray(), rp = new JSONArray();
+                    for (int i = 0; i < recStart.length; i++) { rs.put(recStart[i]); re.put(recEnd[i]); rp.put(recPaused[i]); }
+                    o.put("recStart", rs).put("recEnd", re).put("recPaused", rp).put("nlogs", nlogs.toString());
+                }
+            }
+            getSharedPreferences("it", MODE_PRIVATE).edit().putString("run_snapshot", o.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String restoredRingKind = "work";
+
+    /**
+     * Loads a saved running workout into memory (no-op if one is already running).
+     * Called from the app's start so the UI sees the workout before it draws anything.
+     */
+    public static boolean restore(Context c) {
+        synchronized (L) {
+            if (running) return true;
+            try {
+                String raw = c.getSharedPreferences("it", Context.MODE_PRIVATE).getString("run_snapshot", "");
+                if (raw.isEmpty()) return false;
+                JSONObject o = new JSONObject(raw);
+                if (!o.optBoolean("running")) return false;
+                long nowE = SystemClock.elapsedRealtime(), nowW = System.currentTimeMillis();
+                if (nowW - o.optLong("savedW", 0) > 6 * 60 * 60 * 1000L) return false; // too old, ignore
+                plan = new JSONArray(o.optString("plan", "[]"));
+                int n = plan.length();
+                idx = o.optInt("idx", 0);
+                if (n == 0 || idx < 0 || idx >= n) return false;
+                paused = o.optBoolean("paused");
+                ringing = o.optBoolean("ringing");
+                restoredRingKind = o.optString("ringKind", "work");
+                phaseDur = o.optLong("phaseDur", 0);
+                pausedAccum = o.optLong("pausedAccum", 0);
+                phaseStart = nowE - (nowW - o.optLong("phaseStartW", nowW));
+                pauseStart = nowE - (nowW - o.optLong("pauseStartW", nowW));
+                ringStart = nowE - (nowW - o.optLong("ringStartW", nowW));
+                JSONArray rs = o.optJSONArray("recStart"), re = o.optJSONArray("recEnd"), rp = o.optJSONArray("recPaused");
+                recStart = new long[n]; recEnd = new long[n]; recPaused = new long[n];
+                for (int i = 0; i < n; i++) {
+                    recStart[i] = rs != null ? rs.optLong(i) : 0;
+                    recEnd[i] = re != null ? re.optLong(i) : 0;
+                    recPaused[i] = rp != null ? rp.optLong(i) : 0;
+                }
+                nlogs = new JSONObject(o.optString("nlogs", "{}"));
+                finished = false;
+                running = true;
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
+    /** True only when a workout was not running in memory and was just loaded from disk. */
+    public static boolean restoreIfStopped(Context c) {
+        synchronized (L) { if (running) return false; }
+        return restore(c);
+    }
+
+    /** Restarts the foreground timer for a restored workout (clock, notification, alarm if it was ringing). */
+    private boolean resumeFromSnapshot() {
+        if (!restore(this)) return false;
+        Notification nt = build();
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NID, nt, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(NID, nt);
+        }
+        acquireWake();
+        synchronized (L) {
+            lastNotifKey = Long.MIN_VALUE;
+            lastTick = -1;
+            if (ringing) {
+                ringKind = restoredRingKind;
+                requestFocus();
+                h.removeCallbacks(abandonFocus);
+                String k = "rest".equals(ringKind) ? "Rest" : "Work";
+                Sound.startLoop(this, settingStr("sound" + k, "beep"), settingStr("uri" + k, ""));
+                h.removeCallbacks(ringLoop);
+                h.post(ringLoop);
+            }
+        }
+        h.removeCallbacks(loop);
+        h.post(loop);
+        return true;
     }
 
     private Notification build() {

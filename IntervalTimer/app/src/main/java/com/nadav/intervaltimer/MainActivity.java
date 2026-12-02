@@ -63,6 +63,13 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new WebViewClient());
         web.setWebChromeClient(new WebChromeClient());
+        // a workout that was running before an update / restart continues where it was
+        if (TimerService.restoreIfStopped(this)) {
+            try {
+                startForegroundService(new Intent(this, TimerService.class).setAction(TimerService.A_RESTORE));
+            } catch (Exception ignored) {
+            }
+        }
         web.loadUrl("file:///android_asset/index.html");
 
         if (Build.VERSION.SDK_INT >= 33
