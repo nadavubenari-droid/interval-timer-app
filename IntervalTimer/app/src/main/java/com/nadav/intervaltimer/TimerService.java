@@ -743,20 +743,18 @@ public class TimerService extends Service {
                 .setContentIntent(openPi());
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
+        // At most one button. Ringing -> "Next" only; rest -> "Log set"; manual set -> "Done".
+        // With one button, tapping the (expanded island) card does the same as the button.
         if (!p) {
-            // HyperOS trims/cuts padded labels, so buttons keep their plain text
-            int padN = 0;
-            if (logTarget >= 0) b.addAction(new Notification.Action.Builder(
-                    Icon.createWithResource(this, R.drawable.ic_stat),
-                    pad(getString(R.string.log_set), padN), logPi(logTarget)).build());
-            if (rg) {
+            String btn = null;
+            PendingIntent btnPi = null;
+            if (rg) { btn = getString(R.string.next); btnPi = svcPi(A_SKIP, 2); }
+            else if (logTarget >= 0) { btn = getString(R.string.log_set); btnPi = logPi(logTarget); }
+            else if (dur <= 0) { btn = getString(R.string.done_set); btnPi = svcPi(A_SKIP, 2); }
+            if (btn != null) {
                 b.addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(this, R.drawable.ic_stat),
-                        pad(getString(R.string.next), padN), svcPi(A_SKIP, 2)).build());
-            } else if (dur <= 0) {
-                b.addAction(new Notification.Action.Builder(
-                        Icon.createWithResource(this, R.drawable.ic_stat),
-                        pad(getString(R.string.done_set), padN), svcPi(A_SKIP, 2)).build());
+                        Icon.createWithResource(this, R.drawable.ic_stat), btn, btnPi).build());
+                b.setContentIntent(btnPi);
             }
         }
 
