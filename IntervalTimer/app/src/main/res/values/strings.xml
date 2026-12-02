@@ -6,7 +6,7 @@
     <string name="skip">דלג</string>
     <string name="log_reps">חזרות</string>
     <string name="log_rir">RIR</string>
-    <string name="log_set">&#8195;&#8195;✎ רשום סט&#8195;&#8195;</string>
+    <string name="log_set">✎ רשום סט</string>
     <string name="log_reps_done">חזרות שביצעתי</string>
     <string name="save">שמור</string>
     <string name="log_title">רישום סטים</string>
@@ -15,8 +15,8 @@
     <string name="col_reps">חזרות</string>
     <string name="warmup">חימום</string>
     <string name="cancel">ביטול</string>
-    <string name="done_set">&#8195;&#8195;✓ סיימתי&#8195;&#8195;</string>
-    <string name="next">&#8195;&#8195;הבא ▸&#8195;&#8195;</string>
+    <string name="done_set">✓ סיימתי</string>
+    <string name="next">הבא ▸</string>
     <string name="time_up">⏰ הזמן נגמר</string>
     <string name="press_next">לחץ הבא</string>
     <string name="paused">מושהה</string>

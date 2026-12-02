@@ -743,15 +743,20 @@ public class TimerService extends Service {
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
         if (!p) {
-            if (logTarget >= 0) b.addAction(logAction(logTarget));
+            // invisible wide spaces stretch the buttons across the card so the touch area is as big as possible
+            int nActs = (logTarget >= 0 ? 1 : 0) + ((rg || dur <= 0) ? 1 : 0);
+            int padN = nActs <= 1 ? 9 : 3;
+            if (logTarget >= 0) b.addAction(new Notification.Action.Builder(
+                    Icon.createWithResource(this, R.drawable.ic_stat),
+                    pad(getString(R.string.log_set), padN), logPi(logTarget)).build());
             if (rg) {
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat),
-                        getString(R.string.next), svcPi(A_SKIP, 2)).build());
+                        pad(getString(R.string.next), padN), svcPi(A_SKIP, 2)).build());
             } else if (dur <= 0) {
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat),
-                        getString(R.string.done_set), svcPi(A_SKIP, 2)).build());
+                        pad(getString(R.string.done_set), padN), svcPi(A_SKIP, 2)).build());
             }
         }
 
@@ -833,6 +838,13 @@ public class TimerService extends Service {
     private Notification.Action logAction(int target) {
         return new Notification.Action.Builder(
                 Icon.createWithResource(this, R.drawable.ic_stat), getString(R.string.log_set), logPi(target)).build();
+    }
+
+    /** label with n invisible em-spaces on each side */
+    private static String pad(String label, int n) {
+        StringBuilder sp = new StringBuilder();
+        for (int i = 0; i < n; i++) sp.append('\u2003');
+        return sp + label.trim() + sp;
     }
 
     private static long islandSeq = 0;
