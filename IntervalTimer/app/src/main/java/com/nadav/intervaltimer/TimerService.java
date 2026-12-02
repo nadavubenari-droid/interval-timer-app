@@ -620,7 +620,8 @@ public class TimerService extends Service {
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setContentIntent(openPi());
+                // during a rest the whole card opens the log table (a much bigger target than the small button)
+                .setContentIntent(logTarget >= 0 && !p ? logPi(logTarget) : openPi());
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
         if (!p) {
@@ -640,7 +641,7 @@ public class TimerService extends Service {
             b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - over).setShowWhen(true);
         } else if (!p && dur > 0) {
             b.setUsesChronometer(true).setChronometerCountDown(true)
-                    .setWhen(System.currentTimeMillis() + ceilSec(rem) * 1000).setShowWhen(true);
+                    .setWhen(stableEnd(ceilSec(rem) * 1000)).setShowWhen(true);
         } else if (!p) {
             b.setUsesChronometer(true).setWhen(System.currentTimeMillis() - el).setShowWhen(true);
         } else {
@@ -686,7 +687,7 @@ public class TimerService extends Service {
         return sb.length() > 0 ? "\u2713 " + sb : null;
     }
 
-    private Notification.Action logAction(int target) {
+    private PendingIntent logPi(int target) {
         String setLabel = "", exTitle = "";
         synchronized (L) {
             JSONObject ph = plan.optJSONObject(target);
@@ -695,10 +696,23 @@ public class TimerService extends Service {
         Intent it = new Intent(this, LogActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra("target", target).putExtra("title", exTitle).putExtra("label", setLabel);
-        PendingIntent pi = PendingIntent.getActivity(this, 20 + (target % 50), it,
+        return PendingIntent.getActivity(this, 20 + (target % 50), it,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private Notification.Action logAction(int target) {
         return new Notification.Action.Builder(
-                Icon.createWithResource(this, R.drawable.ic_stat), getString(R.string.log_set), pi).build();
+                Icon.createWithResource(this, R.drawable.ic_stat), getString(R.string.log_set), logPi(target)).build();
+    }
+
+    private static long islandSeq = 0;
+    private long lastEnd = 0;
+
+    /** Chronometer end time that doesn't wobble between per-second updates (fewer changes = in-place redraws). */
+    private long stableEnd(long remMs) {
+        long end = System.currentTimeMillis() + Math.max(0, remMs);
+        if (Math.abs(end - lastEnd) > 1500) lastEnd = end;
+        return lastEnd;
     }
 
     /** All loggable sets (warm-ups + work sets) with planned/entered weight, reps, RIR for the popup table. */
@@ -855,6 +869,8 @@ public class TimerService extends Service {
                     .put("business", "timer")
                     .put("enableFloat", false)
                     .put("updatable", true)
+                    .put("orderId", "interval-timer")
+                    .put("sequence", ++islandSeq)
                     .put("ticker", label + " " + time)
                     .put("tickerPic", "miui.focus.pic_island")
                     .put("aodTitle", head)
