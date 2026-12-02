@@ -53,6 +53,7 @@ public class TimerService extends Service {
     public static final String A_LOG = "it.LOG";
     public static final String A_ADD30 = "it.ADD30";
     public static final String A_LOGALL = "it.LOGALL";
+    public static final String A_REFRESH = "it.REFRESH";
 
     private static final String CH_LIVE = "live_timer";
     private static final String CH_DONE = "workout_done";
@@ -163,6 +164,10 @@ public class TimerService extends Service {
                         if (wasRinging) releaseFocusSoon(250);
                     }
                 }
+                break;
+            case A_REFRESH:
+                // app went to background/foreground: repost right away so the Super Island shows immediately
+                if (isRunning()) { synchronized (L) { lastNotifKey = Long.MIN_VALUE; } postNotif(); }
                 break;
             case A_LOGALL:
                 logAll(it.getStringExtra("data"));
@@ -612,6 +617,7 @@ public class TimerService extends Service {
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
+                .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setCategory(Notification.CATEGORY_PROGRESS)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setContentIntent(openPi());

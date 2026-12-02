@@ -150,6 +150,20 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        refreshTimerNotification();
+    }
+
+    private void refreshTimerNotification() {
+        if (!TimerService.stateJson().contains("\"running\":true")) return;
+        try {
+            startService(new Intent(this, TimerService.class).setAction(TimerService.A_REFRESH));
+        } catch (Exception ignored) {
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         if (web != null) web.evaluateJavascript("window.onAppResume && window.onAppResume()", null);
