@@ -721,7 +721,9 @@ public class TimerService extends Service {
             crit = time;
         }
         // top line: time + current timer; second line: the exercise
-        String cur = (rg ? "\u23F0 " : p ? "\u23F8 " : "") + time + " " + label;
+        // steady-buttons mode: no frozen time in the text, the self-ticking timer in the header shows it
+        boolean liveText = setting("liveSeconds", true);
+        String cur = (rg ? "\u23F0 " : p ? "\u23F8 " : "") + (liveText ? time + " " : "") + label;
         String head = RLM + cur;
         String text = rg ? title + DOT + getString(R.string.press_next) : p ? title + DOT + getString(R.string.paused) : title;
         if (logged != null) text = text + DOT + logged;
