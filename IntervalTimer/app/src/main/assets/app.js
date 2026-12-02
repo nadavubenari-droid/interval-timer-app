@@ -959,7 +959,7 @@ function nextKg(i, d) {
 async function endEarly() {
   if (!(await confirmBox('לסיים את האימון עכשיו?', 'הדוח יכלול את מה שבוצע עד עכשיו.', 'סיים'))) return;
   const st = nState();
-  S.records = st.records; S.stoppedAt = st.idx; saveSession();
+  S.records = st.records; S.stoppedAt = st.idx; S.endedAt = Date.now(); saveSession(); // phone clock at the "end workout" tap
   N.stop(); stopLoop(); go('finish');
 }
 
@@ -979,7 +979,7 @@ function vFinish() {
     <p class="mut" style="margin:-8px 4px 16px">${esc(S.name)} הסתיים. רשום את הסט האחרון ותקבל דוח.</p>
     ${log ? logCard(li, log, S.ex[S.plan[li].ex].name + ' · ' + S.plan[li].label) : ''}
   </div>
-  <div class="bottom"><button class="btn pri full" onclick="finalize()">הצג דוח אימון</button></div>`;
+  <div class="bottom"><button class="btn pri full" onclick="finalize()">סיום אימון והצגת דוח</button></div>`;
 }
 function finalize() {
   const rec = S.records || [];
@@ -1000,7 +1000,8 @@ function finalize() {
       dur: durOf(i), rest: next && next.kind === 'rest' ? durOf(i + 1) : null,
     });
   });
-  const h = { id: uid(), wid: S.wid, name: S.name, start: first || S.start, end: last || now, paused, exercises };
+  // total time = phone clock from the "start workout" tap to the "end workout" tap
+  const h = { id: uid(), wid: S.wid, name: S.name, start: S.start || first, end: S.endedAt || now, paused, exercises };
   DB.history.unshift(h);
   // remember what was actually lifted for next time
   const w = W(S.wid);
