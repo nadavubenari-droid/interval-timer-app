@@ -354,7 +354,9 @@ public class TimerService extends Service {
                     beepTick();
                 }
             }
-            long key = notifKey(now);
+            // "steady buttons" mode: repost only when the state changes, so a slow tap is never interrupted by a redraw
+            long key = setting("liveSeconds", true) ? notifKey(now)
+                    : idx * 8L + (paused ? 1 : 0) + (ringing ? 2 : 0) - 9000000L;
             if (key != lastNotifKey) {
                 lastNotifKey = key;
                 notify = true;
@@ -650,14 +652,15 @@ public class TimerService extends Service {
         Bundle ex = new Bundle();
         // Android 16 Live Updates (status bar chip / Super Island on HyperOS 3)
         ex.putBoolean("android.requestPromotedOngoing", true);
-        ex.putString("android.shortCriticalText", crit);
+        boolean live = setting("liveSeconds", true);
+        if (live) ex.putString("android.shortCriticalText", crit); // otherwise the system chip shows the self-ticking timer
         // Xiaomi HyperOS focus notification (Super Island + always-on display)
         // HyperOS draws this as a real filled button in the island card (bigger, visible tap area)
         String btnKey = null, btnTitle = null;
         PendingIntent btnPi = null;
         if (!p && rg) { btnKey = "miui.focus.action_next"; btnTitle = getString(R.string.next); btnPi = svcPi(A_SKIP, 2); }
         else if (!p && logTarget >= 0) { btnKey = "miui.focus.action_log"; btnTitle = getString(R.string.log_set); btnPi = logPi(logTarget); }
-        ex.putString("miui.focus.param", focusJson(title, (rg ? "\u23F0 " : p ? "\u23F8 " : "") + label, next, time, crit, head, btnKey, btnTitle));
+        if (live) ex.putString("miui.focus.param", focusJson(title, (rg ? "\u23F0 " : p ? "\u23F8 " : "") + label, next, time, crit, head, btnKey, btnTitle));
         if (btnKey != null) {
             Bundle acts = new Bundle();
             acts.putParcelable(btnKey, new Notification.Action.Builder(

@@ -114,7 +114,7 @@ function defaultStore() {
       ] },
     ],
     history: [],
-    settings: { resumeMusic: true, ticks: true, vibrate: true, ringLoop: true, cameraLast: false, soundWork: 'beep', soundRest: 'beep', uriWork: '', uriRest: '', nameWork: '', nameRest: '', gh: { token: '', repo: '', path: 'interval-timer-data.json', auto: true, last: 0 } },
+    settings: { resumeMusic: true, ticks: true, vibrate: true, ringLoop: true, cameraLast: false, liveSeconds: true, soundWork: 'beep', soundRest: 'beep', uriWork: '', uriRest: '', nameWork: '', nameRest: '', gh: { token: '', repo: '', path: 'interval-timer-data.json', auto: true, last: 0 } },
   };
 }
 
@@ -161,7 +161,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 window.addEventListener('pagehide', flushBackup);
 function syncSettings() {
   const s = DB.settings;
-  try { N.saveSettings(JSON.stringify({ resumeMusic: s.resumeMusic, ticks: s.ticks, vibrate: s.vibrate, ringLoop: s.ringLoop, soundWork: s.soundWork, soundRest: s.soundRest, uriWork: s.uriWork, uriRest: s.uriRest })); } catch (e) {}
+  try { N.saveSettings(JSON.stringify({ resumeMusic: s.resumeMusic, ticks: s.ticks, vibrate: s.vibrate, ringLoop: s.ringLoop, liveSeconds: s.liveSeconds, soundWork: s.soundWork, soundRest: s.soundRest, uriWork: s.uriWork, uriRest: s.uriRest })); } catch (e) {}
 }
 const W = (id) => DB.workouts.find((w) => w.id === id);
 
@@ -1134,6 +1134,7 @@ function vSettings() {
     </div>
     <div class="sec">אי דינמי ורקע</div>
     <div class="card">
+      <div class="set-line"><div class="lab">שניות באי מתעדכנות כל שנייה<small>כבוי = כפתורי ההתראה מגיבים גם ללחיצה איטית, והטיימר בהתראה סופר לבד. ייתכן שהאי יציג פחות פרטים.</small></div>${sw(s.liveSeconds, "setS('liveSeconds')")}</div>
       <p class="small mut" style="margin:0 4px 10px">אם הטיימר לא מופיע באי: הגדרות ← התראות ← Super Island ← אפשר ל"טיימר אימון". כדי שהטיימר לא ייעצר עם מסך כבוי, אפשר פעילות ברקע ללא הגבלה.</p>
       <div class="btns"><button class="btn sm" onclick="N.openBattery()">סוללה ללא הגבלה</button><button class="btn sm" onclick="N.openAppInfo()">פרטי אפליקציה</button></div>
       <button class="btn ghost full sm" style="margin-top:8px" onclick="diag()">בדיקת תמיכה</button>
