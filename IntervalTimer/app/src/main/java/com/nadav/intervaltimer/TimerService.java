@@ -745,10 +745,11 @@ public class TimerService extends Service {
         // (ringing), or for a set with no timer (manual) where it means "done".
         // At most one button. Ringing -> "Next" only; rest -> "Log set"; manual set -> "Done".
         // With one button, tapping the (expanded island) card does the same as the button.
-        if (!p) {
+        {
             String btn = null;
             PendingIntent btnPi = null;
-            if (rg) { btn = getString(R.string.next); btnPi = svcPi(A_SKIP, 2); }
+            if (p) { btn = getString(R.string.resume); btnPi = svcPi(A_TOGGLE, 1); } // paused: card / button resume the workout
+            else if (rg) { btn = getString(R.string.next); btnPi = svcPi(A_SKIP, 2); }
             else if (logTarget >= 0) { btn = getString(R.string.log_set); btnPi = logPi(logTarget); }
             else if (dur <= 0) { btn = getString(R.string.done_set); btnPi = svcPi(A_SKIP, 2); }
             if (btn != null) {
