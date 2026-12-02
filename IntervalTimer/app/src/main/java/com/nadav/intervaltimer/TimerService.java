@@ -173,10 +173,11 @@ public class TimerService extends Service {
                 break;
             case A_REFRESH:
                 // app went to background/foreground: repost right away so the Super Island shows immediately
-                if (isRunning()) { synchronized (L) { lastNotifKey = Long.MIN_VALUE; } postNotif(); }
+                if (isRunning()) { synchronized (L) { lastNotifKey = Long.MIN_VALUE; } reviveIsland(); }
                 break;
             case A_LOGALL:
                 logAll(it.getStringExtra("data"));
+                reviveIsland();
                 break;
             case A_ADD30:
                 addTime(30);
@@ -202,6 +203,7 @@ public class TimerService extends Service {
             default:
                 if (!isRunning()) stopSelf();
         }
+        if (it.getBooleanExtra("fromNotif", false)) reviveIsland();
         return START_NOT_STICKY;
     }
 
@@ -267,9 +269,9 @@ public class TimerService extends Service {
         }
         Notification nt = build();
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NID, nt, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            startForeground(curNid, nt, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
-            startForeground(NID, nt);
+            startForeground(curNid, nt);
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.cancel(NID_DONE);
@@ -458,6 +460,7 @@ public class TimerService extends Service {
         releaseWake();
         stopForeground(STOP_FOREGROUND_REMOVE);
         getSystemService(NotificationManager.class).cancel(NID);
+        getSystemService(NotificationManager.class).cancel(NID_ALT);
         stopSelf();
     }
 
@@ -552,8 +555,30 @@ public class TimerService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    // HyperOS stops showing a notification in the island once it was tapped. After any tap we
+    // republish the timer under the other id, so the island counts as new and appears again.
+    private static final int NID_ALT = 4219;
+    private int curNid = NID;
+
+    private void reviveIsland() {
+        if (!isRunning()) return;
+        int old = curNid;
+        curNid = (curNid == NID) ? NID_ALT : NID;
+        synchronized (L) { lastNotifKey = Long.MIN_VALUE; }
+        saveSnapshot();
+        try {
+            Notification nt = build();
+            if (Build.VERSION.SDK_INT >= 34) startForeground(curNid, nt, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            else startForeground(curNid, nt);
+            getSystemService(NotificationManager.class).cancel(old);
+        } catch (Exception e) {
+            curNid = old;
+            postNotif();
+        }
+    }
+
     private PendingIntent svcPi(String action, int req) {
-        Intent it = new Intent(this, TimerService.class).setAction(action);
+        Intent it = new Intent(this, TimerService.class).setAction(action).putExtra("fromNotif", true);
         return PendingIntent.getService(this, req, it,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
@@ -571,7 +596,7 @@ public class TimerService extends Service {
     private void postNotif() {
         saveSnapshot();
         try {
-            getSystemService(NotificationManager.class).notify(NID, build());
+            getSystemService(NotificationManager.class).notify(curNid, build());
         } catch (Exception ignored) {
         }
     }
@@ -658,9 +683,9 @@ public class TimerService extends Service {
         if (!restore(this)) return false;
         Notification nt = build();
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NID, nt, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            startForeground(curNid, nt, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         } else {
-            startForeground(NID, nt);
+            startForeground(curNid, nt);
         }
         acquireWake();
         synchronized (L) {

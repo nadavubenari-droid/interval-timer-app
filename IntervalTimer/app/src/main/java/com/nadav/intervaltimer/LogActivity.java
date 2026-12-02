@@ -177,7 +177,7 @@ public class LogActivity extends Activity {
         cancel.setAllCaps(false);
         cancel.setTextColor(0xFFF3EFF6);
         cancel.setBackground(bg(0xFF1E1C26, 14));
-        cancel.setOnClickListener(v -> finish());
+        cancel.setOnClickListener(v -> { refreshIsland(); finish(); });
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, dp(48), 1f);
         bl.setMarginEnd(dp(10));
         btns.addView(ok, bl);
@@ -224,7 +224,14 @@ public class LogActivity extends Activity {
             Intent it = new Intent(this, TimerService.class).setAction(TimerService.A_LOGALL)
                     .putExtra("data", changes.toString());
             try { startService(it); } catch (Exception ignored) { }
+        } else {
+            refreshIsland();
         }
         finish();
+    }
+
+    /** bring the island back after opening this popup from it */
+    private void refreshIsland() {
+        try { startService(new Intent(this, TimerService.class).setAction(TimerService.A_REFRESH)); } catch (Exception ignored) { }
     }
 }
