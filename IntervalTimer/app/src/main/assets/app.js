@@ -601,7 +601,7 @@ function startWorkout() {
 function ocrParse(o) {
   const W = o.w || 1;
   const els = (o.els || []).map((e) => ({
-    t: String(e.t).trim().replace(/,/g, '.').replace(/[–—]/g, '-'),
+    t: String(e.t).trim().replace(/,/g, '.').replace(/[–—]/g, '-').replace(/×/g, 'x'),
     cx: (e.l + e.r) / 2, cy: (e.t0 + e.b) / 2, h: Math.max(1, e.b - e.t0), r: e.r,
   })).filter((e) => e.t);
   // spreadsheet row numbers on the far left edge
@@ -626,6 +626,20 @@ function ocrParse(o) {
     const rng = items.find((e) => RANGE.test(e.t));
     const nums = items.filter((e) => e !== rng && NUM.test(e.t) && !e.t.includes(':')).map((e) => ({ v: parseFloat(e.t), cx: e.cx, int: /^\d+$/.test(e.t) }));
     const hasTime = items.some((e) => /^\d{1,2}:\d{2}$/.test(e.t));
+    // weights-screen chip: "3x 6-8", "3x6-8", "3x15", "3 x 6-8"
+    let chip = null;
+    const merged = items.find((e) => /^(\d{1,2})[xX*](\d{1,2}(-\d{1,2})?)$/.test(e.t));
+    if (merged) { const m = merged.t.match(/^(\d{1,2})[xX*](.+)$/); chip = { sets: +m[1], range: m[2] }; }
+    else {
+      const xs = items.find((e) => /^(\d{1,2})?[xX*]$/.test(e.t));
+      if (xs) {
+        const before = /^\d/.test(xs.t) ? +xs.t.replace(/[xX*]/, '') : (() => { const n = items.find((e) => /^\d{1,2}$/.test(e.t) && e.cx < xs.cx && xs.cx - e.cx < W * 0.08); return n ? +n.t : null; })();
+        const after = items.find((e) => e !== xs && e.cx > xs.cx && e.cx - xs.cx < W * 0.15 && /^\d{1,2}(-\d{1,2})?$/.test(e.t));
+        if (before && after) chip = { sets: before, range: after.t };
+      }
+    }
+    if (chip) { cur = { range: RANGE.test(chip.range) ? chip.range : null, reps: chip.range, chipSets: chip.sets, raw: [], rowNums: [], sets: [] }; blocks.push(cur); continue; }
+    if (cur && cur.chipSets) { cur.raw.push(items); continue; } // rows under a chip belong to that exercise
     if (rng) { cur = { range: rng.t, rngX: rng.cx, rowNums: nums.filter((n) => n.cx < rng.cx), sets: [] }; blocks.push(cur); continue; }
     if (hasTime) { if (cur && nums.length >= 1) cur.sets.push(nums); continue; }
     // a row with words but no times = an exercise header without a rep range (e.g. "15")
@@ -634,6 +648,22 @@ function ocrParse(o) {
   }
   for (const b of blocks) {
     b.weights = []; b.warm = null;
+    if (b.chipSets) {
+      // weights screen: the row with the biggest numbers holds the weights (labels like "סט 3" are small)
+      let best = null, bestH = 0;
+      for (const items of b.raw) {
+        const ns = items.filter((e) => NUM.test(e.t));
+        if (!ns.length) continue;
+        const hh = ns.map((e) => e.h).sort((a, c) => a - c)[Math.floor(ns.length / 2)];
+        if (hh > bestH * 1.15 || (Math.abs(hh - bestH) <= bestH * 0.15 && ns.length > best.length)) { best = ns; bestH = hh; }
+      }
+      if (best) {
+        const vals = best.slice().sort((a, c) => c.cx - a.cx).map((e) => parseFloat(e.t)); // right-to-left
+        if (vals.length >= b.chipSets + 1) { b.warm = vals[0]; b.weights = vals.slice(1, b.chipSets + 1); }
+        else b.weights = vals.slice(0, b.chipSets);
+      }
+      continue;
+    }
     if (b.sets.length) {
       // report style: find the kg column from complete rows (set, kg, reps, rir)
       const full = b.sets.filter((r) => r.length >= 4);
@@ -657,7 +687,7 @@ function ocrParse(o) {
       b.weights = n.map((x) => x.v).filter((v) => v > 0 && v <= 500);
     }
   }
-  return blocks.map((b) => ({ range: b.range, weights: b.weights, warm: b.warm }));
+  return blocks.map((b) => ({ range: b.range || b.reps || null, weights: b.weights, warm: b.warm }));
 }
 function normRange(r) { return String(r || '').replace(/\s/g, '').replace(/[–—]/g, '-'); }
 /* align screenshot blocks to the workout's exercises in order; same rep range scores highest */
