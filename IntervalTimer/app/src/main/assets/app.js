@@ -114,7 +114,7 @@ function defaultStore() {
       ] },
     ],
     history: [],
-    settings: { resumeMusic: true, ticks: true, vibrate: true, ringLoop: true, soundWork: 'beep', soundRest: 'beep', uriWork: '', uriRest: '', nameWork: '', nameRest: '', gh: { token: '', repo: '', path: 'interval-timer-data.json', auto: true, last: 0 } },
+    settings: { resumeMusic: true, ticks: true, vibrate: true, ringLoop: true, cameraLast: false, soundWork: 'beep', soundRest: 'beep', uriWork: '', uriRest: '', nameWork: '', nameRest: '', gh: { token: '', repo: '', path: 'interval-timer-data.json', auto: true, last: 0 } },
   };
 }
 
@@ -312,11 +312,15 @@ function buildPlan(w) {
       ph.push({ kind: 'rest', ex: i, set: -1, title: ex.name, label: 'הפסקה', dur: ex.warmup.rest });
     }
     for (let s = 0; s < ex.sets; s++) {
-      ph.push({ kind: 'work', ex: i, set: s, title: ex.name, label: 'סט ' + ordM(s + 1), dur: ex.work });
+      ph.push({ kind: 'work', ex: i, set: s, title: ex.name, label: 'סט ' + ordM(s + 1) + (s === ex.sets - 1 ? ' ואחרון' : ''), lastSet: s === ex.sets - 1, dur: ex.work });
       if (s < ex.sets - 1) ph.push({ kind: 'rest', ex: i, set: s, title: ex.name, label: 'הפסקה ' + ordF(s + 1), dur: restFor(ex, s) });
       else if (!last) ph.push({ kind: 'rest', ex: i, set: s, trans: true, title: next.name, label: 'הפסקה', next: next.name, dur: ex.transition }); // the rest between exercises belongs to the next exercise
     }
   });
+  // optional 📷 on the rest right before each exercise's last set (reminder to set up the tripod)
+  if (DB.settings.cameraLast) {
+    ph.forEach((p, k) => { const prev = ph[k - 1]; if (p.lastSet && prev && prev.kind === 'rest') prev.label += ' 📷'; });
+  }
   return ph;
 }
 function estimate(w) { return buildPlan(w).reduce((a, p) => a + (p.dur || 0), 0); }
@@ -1108,6 +1112,7 @@ function vSettings() {
       <div class="set-line"><div class="lab">צלצול בלופ עד לחיצה על "הבא"<small>כבוי = צלצול אחד ומעבר אוטומטי</small></div>${sw(s.ringLoop, "setS('ringLoop')")}</div>
       <div class="set-line"><div class="lab">צפצופי 3-2-1 לפני סוף</div>${sw(s.ticks, "setS('ticks')")}</div>
       <div class="set-line"><div class="lab">רטט</div>${sw(s.vibrate, "setS('vibrate')")}</div>
+      <div class="set-line"><div class="lab">📷 בהפסקה שלפני הסט האחרון<small>תזכורת להכין חצובה לצילום הסט האחרון</small></div>${sw(s.cameraLast, "setS('cameraLast')")}</div>
       <div class="btns"><button class="btn sm" onclick="N.testBeep()">בדיקת צפצוף</button><button class="btn sm" onclick="N.openNotifications()">הגדרות התראות</button></div>
     </div>
     <div class="sec">גיבוי לקובץ (Google Drive)</div>
