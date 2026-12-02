@@ -974,12 +974,34 @@ function vFinish() {
   N.keepScreenOn(false);
   const li = lastWorkIndex();
   const log = li >= 0 ? ensureLog(li) : null;
+  const ended = !!S.endedAt;
+  setTimeout(finishClock, 0);
   return `<div class="page">
     <div class="top"><h1>כל הכבוד 💪</h1></div>
-    <p class="mut" style="margin:-8px 4px 16px">${esc(S.name)} הסתיים. רשום את הסט האחרון ותקבל דוח.</p>
+    <p class="mut" style="margin:-8px 4px 6px">${ended ? esc(S.name) + ' הסתיים. רשום את הסט האחרון ותקבל דוח.' : 'כל הטיימרים הסתיימו. רשום את הסט האחרון ואשר סיום אימון.'}</p>
+    <p class="mut small" style="margin:0 4px 16px">זמן אימון: <b class="num" id="fclock">${hms((S.endedAt || Date.now()) - S.start)}</b>${ended ? '' : ' · עדיין רץ עד אישור הסיום'}</p>
     ${log ? logCard(li, log, S.ex[S.plan[li].ex].name + ' · ' + S.plan[li].label) : ''}
   </div>
-  <div class="bottom"><button class="btn pri full" onclick="finalize()">סיום אימון והצגת דוח</button></div>`;
+  <div class="bottom"><button class="btn pri full" onclick="confirmEnd()">${ended ? 'הצג דוח אימון' : 'סיום אימון'}</button></div>`;
+}
+/* the workout clock keeps running on the finish screen until the end is confirmed */
+let fclockT = null;
+function finishClock() {
+  clearInterval(fclockT);
+  fclockT = setInterval(() => {
+    const el = $('#fclock');
+    if (!el || !S || view.name !== 'finish') { clearInterval(fclockT); return; }
+    el.textContent = hms((S.endedAt || Date.now()) - S.start);
+  }, 1000);
+}
+/* all timers finished = same as tapping "end workout": confirm, record the phone time, then the report */
+async function confirmEnd() {
+  if (!S) return;
+  if (!S.endedAt) {
+    if (!(await confirmBox('לסיים את האימון?', 'זמן האימון ייעצר עכשיו ויישמר בדוח.', 'סיים'))) return;
+    S.endedAt = Date.now(); saveSession();
+  }
+  finalize();
 }
 function finalize() {
   const rec = S.records || [];
