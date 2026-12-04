@@ -1052,11 +1052,11 @@ public class TimerService extends Service {
                 JSONObject act = new JSONObject()
                         .put("action", btnKey)
                         .put("actionTitle", btnTitle)
-                        .put("actionTitleColor", "#1A0F16")
-                        .put("actionTitleColorDark", "#1A0F16")
-                        .put("actionBgColor", "#E58AB4")
-                        .put("actionBgColorDark", "#E58AB4")
-                        .put("actionBColor", "#E58AB4");
+                        .put("actionTitleColor", "#06131D")
+                        .put("actionTitleColorDark", "#06131D")
+                        .put("actionBgColor", "#5AC8F5")
+                        .put("actionBgColorDark", "#5AC8F5")
+                        .put("actionBColor", "#5AC8F5");
                 v2.put("hintInfo", new JSONObject()
                         .put("type", 1)
                         .put("title", head)

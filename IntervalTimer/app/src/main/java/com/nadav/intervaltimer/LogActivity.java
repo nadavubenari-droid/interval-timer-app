@@ -60,9 +60,9 @@ public class LogActivity extends Activity {
         e.setGravity(Gravity.CENTER);
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
         e.setTypeface(Typeface.DEFAULT_BOLD);
-        e.setTextColor(0xFFF3EFF6);
-        e.setHintTextColor(0xFF6C6577);
-        e.setBackground(bg(current ? 0xFF3A2433 : 0xFF1E1C26, 10));
+        e.setTextColor(0xFFEEF3FA);
+        e.setHintTextColor(0xFF5F6C84);
+        e.setBackground(bg(current ? 0xFF173049 : 0xFF1A2232, 10));
         e.setPadding(dp(2), dp(8), dp(2), dp(8));
         e.setImeOptions(EditorInfo.IME_ACTION_NEXT);
         return e;
@@ -96,10 +96,10 @@ public class LogActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        root.setBackground(bg(0xFF15141B, 24));
+        root.setBackground(bg(0xFF111723, 24));
         root.setPadding(dp(14), dp(16), dp(14), dp(12));
 
-        root.addView(text(getString(R.string.log_title), 0xFFF3EFF6, 19, true));
+        root.addView(text(getString(R.string.log_title), 0xFFEEF3FA, 19, true));
 
         // column headers
         LinearLayout head = new LinearLayout(this);
@@ -107,7 +107,7 @@ public class LogActivity extends Activity {
         String[] hs = {getString(R.string.col_set), getString(R.string.col_kg), getString(R.string.col_reps), "RIR"};
         float[] ws = {1.1f, 1f, 1f, 1f};
         for (int k = 0; k < hs.length; k++) {
-            TextView t = text(hs[k], 0xFF6C6577, 12, false);
+            TextView t = text(hs[k], 0xFF5F6C84, 12, false);
             t.setGravity(Gravity.CENTER);
             head.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, ws[k]));
         }
@@ -124,7 +124,7 @@ public class LogActivity extends Activity {
             if (o == null) continue;
             String title = o.optString("title");
             if (!title.equals(lastTitle)) {
-                TextView g = text(title, 0xFFF3EFF6, 15, true);
+                TextView g = text(title, 0xFFEEF3FA, 15, true);
                 g.setPadding(dp(4), dp(12), dp(4), dp(4));
                 list.addView(g);
                 lastTitle = title;
@@ -141,7 +141,7 @@ public class LogActivity extends Activity {
             line.setPadding(0, dp(3), 0, dp(3));
             int setNo = o.optInt("set", -1);
             TextView lab = text(setNo < 0 ? getString(R.string.warmup) : String.valueOf(setNo + 1),
-                    cur ? 0xFFE58AB4 : done ? 0xFFF3EFF6 : 0xFF6C6577, setNo < 0 ? 13 : 16, true);
+                    cur ? 0xFF5AC8F5 : done ? 0xFFEEF3FA : 0xFF5F6C84, setNo < 0 ? 13 : 16, true);
             lab.setGravity(Gravity.CENTER);
             line.addView(lab, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f));
             r.kg = cell(r.kg0, true, cur);
@@ -170,15 +170,15 @@ public class LogActivity extends Activity {
         Button ok = new Button(this);
         ok.setText(R.string.save);
         ok.setAllCaps(false);
-        ok.setTextColor(0xFF1A0F16);
+        ok.setTextColor(0xFF06131D);
         ok.setTypeface(Typeface.DEFAULT_BOLD);
-        ok.setBackground(bg(0xFFE58AB4, 14));
+        ok.setBackground(bg(0xFF5AC8F5, 14));
         ok.setOnClickListener(v -> save());
         Button cancel = new Button(this);
         cancel.setText(R.string.cancel);
         cancel.setAllCaps(false);
-        cancel.setTextColor(0xFFF3EFF6);
-        cancel.setBackground(bg(0xFF1E1C26, 14));
+        cancel.setTextColor(0xFFEEF3FA);
+        cancel.setBackground(bg(0xFF1A2232, 14));
         cancel.setOnClickListener(v -> { refreshIsland(); finish(); });
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(0, dp(48), 1f);
         bl.setMarginEnd(dp(10));

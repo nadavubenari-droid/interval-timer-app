@@ -3,7 +3,7 @@
     android:width="48dp" android:height="48dp"
     android:viewportWidth="24" android:viewportHeight="24">
     <path android:pathData="M12,4 A8,8 0 1,1 4,12"
-        android:strokeColor="#FFE58AB4" android:strokeWidth="2.6"
+        android:strokeColor="#FF5AC8F5" android:strokeWidth="2.6"
         android:strokeLineCap="round" android:fillColor="#00000000" />
     <path android:pathData="M12,12 L12,7.5"
         android:strokeColor="#FFFFFFFF" android:strokeWidth="2.4"

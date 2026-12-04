@@ -366,13 +366,13 @@ function toast(msg) {
   clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2400);
 }
 function closeModal() { $('#modal').classList.add('hidden'); $('#modal').innerHTML = ''; }
-function confirmBox(title, text, okLabel, danger) {
+function confirmBox(title, text, okLabel, danger, cancelLabel) {
   return new Promise((res) => {
     const m = $('#modal');
     m.innerHTML = `<div class="sheet"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
-      <div class="btns"><button class="btn ${danger ? 'danger' : 'pri'}" id="m-ok">${esc(okLabel || 'אישור')}</button><button class="btn" id="m-no">ביטול</button></div></div>`;
+      <div class="btns"><button class="btn ${danger ? 'danger' : 'pri'}" id="m-ok">${esc(okLabel || 'אישור')}</button><button class="btn" id="m-no">${esc(cancelLabel || 'ביטול')}</button></div></div>`;
     m.classList.remove('hidden');
-    m.onclick = (e) => { if (e.target === m) { closeModal(); res(false); } };
+    m.onclick = (e) => { if (e.target === m) { closeModal(); res(null); } };
     $('#m-ok').onclick = () => { closeModal(); res(true); };
     $('#m-no').onclick = () => { closeModal(); res(false); };
   });
@@ -954,6 +954,8 @@ function setLog(i, k, raw) {
   l.t = Date.now();
   saveSession();
   try { if (N.setLog) N.setLog(+i, l.reps ?? -1, l.rir ?? -1); } catch (e) {}
+  const row = $('#frow-' + i);
+  if (row) { row.classList.toggle('miss', l.reps == null || l.rir == null); updMissing(); }
 }
 /* values typed into the notification during the rest */
 function mergeNativeLogs(st) {
@@ -993,18 +995,46 @@ function lastWorkIndex() {
   for (let i = upto; i >= 0; i--) { const p = S.plan[i]; if (p.kind !== 'rest' && S.records && S.records[i] && S.records[i][0]) return i; }
   return -1;
 }
+/* sets that were actually done (from the chosen start point on) */
+function doneSets() {
+  const out = [];
+  S.plan.forEach((p, i) => {
+    if (p.kind === 'rest' || i < (S.startIdx || 0)) return;
+    const r = S.records && S.records[i];
+    if (r && r[0]) out.push(i);
+  });
+  return out;
+}
+function missingSets() { return doneSets().filter((i) => { const l = S.logs[i] || {}; return l.reps == null || l.rir == null; }); }
+function updMissing() {
+  const n = missingSets().length, el = $('#missN');
+  if (el) el.textContent = n ? `חסרים נתונים ב-${n} סטים (מסומנים)` : 'כל הסטים מלאים ✓';
+  if (el) el.classList.toggle('ok', !n);
+}
 function vFinish() {
   if (!S) return vHome();
   N.keepScreenOn(false);
-  const li = lastWorkIndex();
-  const log = li >= 0 ? ensureLog(li) : null;
   const ended = !!S.endedAt;
   setTimeout(finishClock, 0);
+  let rows = '', lastEx = -1;
+  for (const i of doneSets()) {
+    const p = S.plan[i], l = ensureLog(i) || {};
+    if (p.ex !== lastEx) { rows += `<div class="fgroup"><i class="dot" style="background:${S.ex[p.ex].color}"></i>${esc(S.ex[p.ex].name)}</div>`; lastEx = p.ex; }
+    const v = (x) => (x == null ? '' : x);
+    rows += `<div class="frow ${l.reps == null || l.rir == null ? 'miss' : ''}" id="frow-${i}">
+      <div class="flab">${p.set < 0 ? 'חימום' : 'סט ' + (p.set + 1)}</div>
+      <input id="lr-${i}" inputmode="numeric" placeholder="${esc(targetReps(p))}" value="${v(l.reps)}" oninput="setLog(${i},'reps',this.value)">
+      <input id="li-${i}" inputmode="numeric" placeholder="RIR" value="${v(l.rir)}" oninput="setLog(${i},'rir',this.value)">
+    </div>`;
+  }
+  const n = missingSets().length;
   return `<div class="page">
     <div class="top"><h1>כל הכבוד 💪</h1></div>
-    <p class="mut" style="margin:-8px 4px 6px">${ended ? esc(S.name) + ' הסתיים. רשום את הסט האחרון ותקבל דוח.' : 'כל הטיימרים הסתיימו. רשום את הסט האחרון ואשר סיום אימון.'}</p>
-    <p class="mut small" style="margin:0 4px 16px">זמן אימון: <b class="num" id="fclock">${hms((S.endedAt || Date.now()) - S.start)}</b>${ended ? '' : ' · עדיין רץ עד אישור הסיום'}</p>
-    ${log ? logCard(li, log, S.ex[S.plan[li].ex].name + ' · ' + S.plan[li].label) : ''}
+    <p class="mut" style="margin:-8px 4px 6px">${ended ? 'האימון הסתיים. השלם חזרות ו-RIR שחסרים ותקבל דוח.' : 'כל הטיימרים הסתיימו. השלם את הנתונים ואשר סיום אימון.'}</p>
+    <p class="mut small" style="margin:0 4px 12px">זמן אימון: <b class="num" id="fclock">${hms((S.endedAt || Date.now()) - S.start)}</b>${ended ? ' · נעצר' : ' · עדיין רץ עד אישור הסיום'}</p>
+    <div class="fhead"><span></span><span>חזרות</span><span>RIR</span></div>
+    <div class="card" style="padding:6px 12px 10px">${rows || '<div class="empty">לא בוצעו סטים</div>'}</div>
+    <p class="small fmiss ${n ? '' : 'ok'}" id="missN">${n ? `חסרים נתונים ב-${n} סטים (מסומנים)` : 'כל הסטים מלאים ✓'}</p>
   </div>
   <div class="bottom"><button class="btn pri full" onclick="confirmEnd()">${ended ? 'הצג דוח אימון' : 'סיום אימון'}</button></div>`;
 }
@@ -1023,9 +1053,21 @@ async function confirmEnd() {
   if (!S) return;
   if (!S.endedAt) {
     if (!(await confirmBox('לסיים את האימון?', 'זמן האימון ייעצר עכשיו ויישמר בדוח.', 'סיים'))) return;
-    S.endedAt = Date.now(); saveSession();
+    S.endedAt = Date.now(); saveSession(); // the workout time stops here
+    if (missingSets().length) { render(); focusMissing(); return; } // complete the missing data first
+  }
+  const miss = missingSets();
+  if (miss.length) {
+    const r = await confirmBox(`חסרים נתונים ב-${miss.length} סטים`, 'יש סטים בלי מספר חזרות או RIR. להשלים לפני הדוח?', 'השלם', false, 'הצג דוח בכל זאת');
+    if (r === null) return;
+    if (r) { focusMissing(); return; }
   }
   finalize();
+}
+function focusMissing() {
+  const i = missingSets()[0]; if (i == null) return;
+  const l = S.logs[i] || {}, el = $(l.reps == null ? '#lr-' + i : '#li-' + i);
+  if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
 }
 function finalize() {
   const rec = S.records || [];

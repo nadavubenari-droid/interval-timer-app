@@ -3,10 +3,10 @@
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
     <path android:pathData="M54,32 A22,22 0 1,1 32,54"
-        android:strokeColor="#FFE58AB4" android:strokeWidth="6"
+        android:strokeColor="#FF5AC8F5" android:strokeWidth="6"
         android:strokeLineCap="round" android:fillColor="#00000000" />
     <path android:pathData="M54,32 A22,22 0 0,0 32,54"
-        android:strokeColor="#40E58AB4" android:strokeWidth="6"
+        android:strokeColor="#405AC8F5" android:strokeWidth="6"
         android:strokeLineCap="round" android:fillColor="#00000000" />
     <path android:pathData="M54,54 L54,42"
         android:strokeColor="#FFFFFFFF" android:strokeWidth="5"

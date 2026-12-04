@@ -38,9 +38,9 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF0B0B0F);
+        root.setBackgroundColor(0xFF080B12);
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0B0B0F);
+        web.setBackgroundColor(0xFF080B12);
         root.addView(web, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.setOnApplyWindowInsetsListener((v, insets) -> {
