@@ -146,6 +146,8 @@ public class LogActivity extends Activity {
             line.addView(lab, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.1f));
             r.kg = cell(r.kg0, true, cur);
             r.reps = cell(r.reps0, false, cur);
+            String target = o.optString("target", "");
+            if (!target.isEmpty() && !"null".equals(target)) r.reps.setHint(target); // grey target range until you type
             r.rir = cell(r.rir0, false, cur);
             EditText[] cells = {r.kg, r.reps, r.rir};
             for (EditText c : cells) {

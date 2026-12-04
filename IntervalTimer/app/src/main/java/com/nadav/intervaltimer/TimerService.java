@@ -893,6 +893,7 @@ public class TimerService extends Service {
                             .put("i", i)
                             .put("title", ph.optString("title"))
                             .put("set", ph.optInt("set", 0))
+                            .put("target", ph.optString("reps", ""))
                             .put("done", i < idx || (i == idx && !running));
                     JSONObject e = nlogs.optJSONObject(String.valueOf(i));
                     double kg = e != null && e.has("kg") ? e.optDouble("kg") : ph.optDouble("kg", -1);

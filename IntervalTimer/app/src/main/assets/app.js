@@ -619,7 +619,7 @@ function doStart(startIdx) {
   const plan = buildPlan(w);
   S = { wid: w.id, name: w.name, ex: clone(w.exercises), plan, kg, logs: {}, start: Date.now(), startIdx: startIdx || 0 };
   saveSession();
-  const nplan = JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind, set: p.set, kg: p.kind === 'rest' ? null : plannedKg(p) })));
+  const nplan = JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind, set: p.set, kg: p.kind === 'rest' ? null : plannedKg(p), reps: p.kind === 'rest' ? null : String(targetReps(p)) })));
   if (N.startAt) N.startAt(nplan, startIdx || 0); else N.start(nplan);
   N.keepScreenOn(true);
   setTimeout(() => go('run'), 120);
@@ -943,7 +943,7 @@ function logCard(i, log, title) {
   const v = (x) => (x == null ? '' : x);
   return `<div class="card" id="log-${i}"><div class="ctitle">${esc(title)}</div>
     <div class="log-grid">
-      <label class="lf"><span>חזרות שביצעתי</span><input id="lr-${i}" inputmode="numeric" placeholder="יעד ${esc(targetReps(S.plan[i]))}" value="${v(log.reps)}" oninput="setLog(${i},'reps',this.value)"></label>
+      <label class="lf"><span>חזרות שביצעתי</span><input id="lr-${i}" inputmode="numeric" placeholder="${esc(targetReps(S.plan[i]))}" value="${v(log.reps)}" oninput="setLog(${i},'reps',this.value)"></label>
       <label class="lf"><span>RIR</span><input id="li-${i}" inputmode="numeric" placeholder="0–5" value="${v(log.rir)}" oninput="setLog(${i},'rir',this.value)"></label>
     </div></div>`;
 }
