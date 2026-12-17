@@ -805,6 +805,14 @@ function ensureLog(i) {
   return S.logs[i];
 }
 
+/* our own copy of the timing records survives the native service being killed (battery saver) */
+function jsRecsOk() { return !!(S && S.records && S.records.length === S.plan.length && S.records.some((r) => r && r[0])); }
+function syncRecords(st) {
+  if (!S || !st || !st.records || st.records.length !== S.plan.length || !st.records.some((r) => r && r[0])) return;
+  if (st.records[0] && st.records[0][0] && st.records[0][0] < S.start - 3000) return; // an older workout
+  const j = JSON.stringify(st.records);
+  if (j !== S._recj) { S._recj = j; S.records = st.records; saveSession(); }
+}
 function stale(st) { const r = st.records; return !S || !r || !r.length || r.length !== S.plan.length || !r[0][0] || r[0][0] < S.start - 3000; }
 function vRun() { return `<div class="run" id="run"></div>`; }
 
@@ -812,12 +820,16 @@ function tickRun() {
   if (!S) { go('home'); return; }
   const st = nState();
   if (!st.running) {
-    if (stale(st)) { if (Date.now() - S.start < 10000) return; stopLoop(); go('home'); return; }
+    if (stale(st)) {
+      if (jsRecsOk()) { stopLoop(); go('finish'); return; } // service was killed: keep our own records
+      if (Date.now() - S.start < 10000) return; stopLoop(); go('home'); return;
+    }
     if (st.finished || (st.records && st.records.length)) { stopLoop(); S.records = st.records; saveSession(); go('finish'); }
     else { stopLoop(); go('home'); }
     return;
   }
   mergeNativeLogs(st);
+  syncRecords(st);
   if (st.idx !== lastIdx || st.paused !== lastPaused || !!st.ringing !== lastRing) { lastIdx = st.idx; lastPaused = st.paused; lastRing = !!st.ringing; drawRun(st); }
   updRun(st);
 }
@@ -985,7 +997,7 @@ function nextKg(i, d) {
 async function endEarly() {
   if (!(await confirmBox('לסיים את האימון עכשיו?', 'הדוח יכלול את מה שבוצע עד עכשיו.', 'סיים'))) return;
   const st = nState();
-  S.records = st.records; S.stoppedAt = st.idx; S.endedAt = Date.now(); saveSession(); // phone clock at the "end workout" tap
+  syncRecords(st); if (!jsRecsOk()) S.records = st.records; S.stoppedAt = st.idx; S.endedAt = Date.now(); saveSession(); // phone clock at the "end workout" tap
   N.stop(); stopLoop(); go('finish');
 }
 
@@ -1001,7 +1013,8 @@ function doneSets() {
   S.plan.forEach((p, i) => {
     if (p.kind === 'rest' || i < (S.startIdx || 0)) return;
     const r = S.records && S.records[i];
-    if (r && r[0]) out.push(i);
+    const l = S.logs[i] || {};
+    if ((r && r[0]) || l.reps != null || l.rir != null) out.push(i);
   });
   return out;
 }
@@ -1082,7 +1095,7 @@ function finalize() {
     if (i < (S.startIdx || 0)) return; // before the chosen starting point
     const next = S.plan[i + 1];
     const log = S.logs[i] || {};
-    const done = !!(r && r[0]);
+    const done = !!(r && r[0]) || log.reps != null || log.rir != null;
     exercises[p.ex].rows.push({
       set: p.set < 0 ? 'ח' : String(p.set + 1), warm: p.kind === 'warm', skip: !done,
       kg: done ? plannedKg(p) : null, reps: done ? log.reps ?? null : null, rir: done ? log.rir ?? null : null,
@@ -1249,6 +1262,7 @@ loadSession();
   const st = nState();
   if (S && st.running) go('run');
   else if (S && !stale(st)) { S.records = st.records; saveSession(); go('finish'); }
+  else if (S && jsRecsOk()) go('finish'); // native service was killed after the last set
   else { if (S) { S = null; saveSession(); } go('home'); }
   // after a reinstall: pull the newer copy from GitHub automatically
   setTimeout(() => ghRestore(true), 600);
