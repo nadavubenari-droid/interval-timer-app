@@ -74,6 +74,8 @@ public class TimerService extends Service {
     private static boolean ringing = false;
     private static long ringStart;
     private static final long MAX_RING = 10 * 60 * 1000L;
+    private static final long RING_MS = 15000L; // longest an end-of-timer sound plays before the next timer starts by itself
+    private static final long FADE_MS = 5000L;  // volume fades out over the last FADE_MS of it
     private static final long PREP_RING_MS = 5000L; // how long the end sound of a "get ready" timer plays before the set starts
     private static long phaseStart, phaseDur, pausedAccum, pauseStart;
     private static long[] recStart = new long[0], recEnd = new long[0], recPaused = new long[0];
@@ -357,14 +359,18 @@ public class TimerService extends Service {
                 // paused: no time limit, waits until "back to workout" in the app
             } else if (phaseDur > 0) {
                 if (ringing) {
-                    // "get ready" phase: ring for 5 seconds, then go straight on to the set without a tap
+                    // the end sound plays up to RING_MS (the "get ready" one: 5 s), fading out over the last 5 s, then the next timer starts by itself
                     JSONObject cur = plan.optJSONObject(idx);
-                    if (cur != null && cur.optBoolean("prep") && now - ringStart >= PREP_RING_MS) {
+                    boolean prep = cur != null && cur.optBoolean("prep");
+                    long over = now - ringStart;
+                    long limit = prep ? PREP_RING_MS : RING_MS;
+                    if (over >= limit) {
                         stopRing();
                         endPhase(true);
                         releaseFocusSoon(250);
                         return;
                     }
+                    if (!prep && over > limit - FADE_MS) Sound.setVolume((limit - over) / (float) FADE_MS);
                 }
                 long rem = phaseDur - elapsed(now);
                 if (rem <= 0 && !ringing) {

@@ -63,6 +63,15 @@ public final class Sound {
         }
     }
 
+    /** Volume 0..1 of the sound started by startLoop/startRaw (used for the fade-out). */
+    public static void setVolume(float v) {
+        v = Math.max(0f, Math.min(1f, v));
+        AudioTrack t = loopTrack;
+        if (t != null) { try { t.setVolume(v); } catch (Exception ignored) { } }
+        MediaPlayer m = loopPlayer;
+        if (m != null) { try { m.setVolume(v, v); } catch (Exception ignored) { } }
+    }
+
     /** Plays a bundled sound (res/raw) once, as the "ring"; stopLoop() stops it. Call on the main thread. */
     public static void startRaw(Context c, int resId) {
         stopLoop();
