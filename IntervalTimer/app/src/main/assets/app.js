@@ -88,7 +88,7 @@ const nState = () => { try { return JSON.parse(N.getState()); } catch (e) { retu
 
 /* ================= data ================= */
 function mkEx(name, reps, sets, color, rest) {
-  return { id: uid(), name, reps, sets, color, work: 45, rest: rest || 90, restPerSet: [], transition: 120,
+  return { id: uid(), name, reps, sets, color, work: 45, rest: rest || 90, prep: 10, restPerSet: [], transition: 120,
     warmup: { on: false, reps: '10', work: 45, rest: 60 }, weights: [], warmKg: null };
 }
 function defaultStore() {
@@ -301,6 +301,7 @@ let S = null; // active session (persisted)
 function saveSession() { store.set('it.session', S ? JSON.stringify(S) : null); }
 function loadSession() { try { S = JSON.parse(store.get('it.session')); } catch (e) { S = null; } }
 
+function prepFor(ex) { return ex.prep != null ? ex.prep : 10; } // "get ready" seconds before each set (0 = off)
 function restFor(ex, s) { const v = ex.restPerSet && ex.restPerSet[s]; return v != null ? v : ex.rest; }
 
 function buildPlan(w) {
@@ -322,7 +323,17 @@ function buildPlan(w) {
   if (DB.settings.cameraLast) {
     ph.forEach((p, k) => { const prev = ph[k - 1]; if (p.lastSet && prev && prev.kind === 'rest') prev.label += ' 📷'; });
   }
-  return ph;
+  // "get ready for the set": its own countdown between every rest and the set that follows
+  const out = [];
+  ph.forEach((p) => {
+    const prev = out[out.length - 1];
+    if (p.kind !== 'rest' && prev && prev.kind === 'rest') {
+      const d = prepFor(w.exercises[p.ex]);
+      if (d > 0) out.push({ kind: 'rest', prep: true, ex: p.ex, set: p.set, title: p.title, label: 'להתכונן לסט', dur: d });
+    }
+    out.push(p);
+  });
+  return out;
 }
 function estimate(w) { return buildPlan(w).reduce((a, p) => a + (p.dur || 0), 0); }
 function totalSets(w) { return w.exercises.reduce((a, e) => a + (+e.sets || 0), 0); }
@@ -434,7 +445,7 @@ function vEdit() {
       <i class="dot" style="background:${e.color}"></i>
       <button class="grow" style="text-align:right;min-width:0" onclick="go('exercise',{wid:'${w.id}',eid:'${e.id}'})">
         <div class="t">${esc(e.name)}</div>
-        <div class="s"><span class="num">${e.sets} × ${esc(e.reps)}</span> · עבודה ${mmss(e.work)} · הפסקה ${mmss(e.rest)}${e.warmup.on ? ' · חימום' : ''}</div>
+        <div class="s"><span class="num">${e.sets} × ${esc(e.reps)}</span> · עבודה ${mmss(e.work)} · הפסקה ${mmss(e.rest)}${prepFor(e) ? ' · התכוננות ' + mmss(prepFor(e)) : ''}${e.warmup.on ? ' · חימום' : ''}</div>
       </button>
       <button class="mini" onclick="moveEx(${i},-1)">${ICON.up}</button>
       <button class="mini" onclick="moveEx(${i},1)">${ICON.down}</button>
@@ -450,6 +461,7 @@ function vEdit() {
       <div class="set-line"><div class="lab">זמן עבודה</div>${stepper('bulkWork', null, mmss(bulk().work))}</div>
       <div class="set-line"><div class="lab">הפסקה בין סטים</div>${stepper('bulkRest', null, mmss(bulk().rest))}</div>
       <div class="set-line"><div class="lab">הפסקה בין תרגילים</div>${stepper('bulkTrans', null, mmss(bulk().trans))}</div>
+      <div class="set-line"><div class="lab">להתכונן לסט<small>0 = כבוי</small></div>${stepper('bulkPrep', null, bulk().prep ? mmss(bulk().prep) : 'כבוי')}</div>
       <div class="set-line"><div class="lab">זמן חימום<small>0 = עצירה ידנית</small></div>${stepper('bulkWarmWork', null, bulk().warmWork ? mmss(bulk().warmWork) : 'ידני')}</div>
       <div class="set-line"><div class="lab">הפסקה<small>אחרי החימום</small></div>${stepper('bulkWarmRest', null, mmss(bulk().warmRest))}</div>
       <button class="btn full sm" style="margin-top:12px" onclick="applyBulk()">החל על כל התרגילים</button>
@@ -460,13 +472,14 @@ function vEdit() {
 /* quick-apply values are remembered (and backed up) as your last choice */
 function bulk() {
   const b = DB.settings.bulk || (DB.settings.bulk = {});
-  if (b.work == null) b.work = 45; if (b.rest == null) b.rest = 90; if (b.trans == null) b.trans = 120;
+  if (b.work == null) b.work = 45; if (b.rest == null) b.rest = 90; if (b.trans == null) b.trans = 120; if (b.prep == null) b.prep = 10;
   const L = DB.settings.lastWarm || {};
   if (b.warmWork == null) b.warmWork = L.work != null ? L.work : 45; if (b.warmRest == null) b.warmRest = L.rest != null ? L.rest : 60;
   return b;
 }
 function bulkWork(d) { bulk().work = Math.max(0, bulk().work + d * 5); save(); render(); }
 function bulkRest(d) { bulk().rest = Math.max(0, bulk().rest + d * 15); save(); render(); }
+function bulkPrep(d) { bulk().prep = Math.max(0, bulk().prep + d * 5); save(); render(); }
 function bulkTrans(d) { bulk().trans = Math.max(0, bulk().trans + d * 15); save(); render(); }
 function bulkWarmWork(d) { bulk().warmWork = Math.max(0, bulk().warmWork + d * 5); save(); render(); }
 function bulkWarmRest(d) { bulk().warmRest = Math.max(0, bulk().warmRest + d * 15); save(); render(); }
@@ -474,7 +487,7 @@ async function applyBulk() {
   if (!(await confirmBox('להחיל על כל התרגילים?', 'ההגדרות האישיות של הפסקות לכל סט יימחקו.', 'החל'))) return;
   const b = bulk();
   // warm-up times go to every exercise (whether its warm-up is on or off), and become the default for new warm-ups
-  W(view.wid).exercises.forEach((e) => { e.work = b.work; e.rest = b.rest; e.transition = b.trans; e.restPerSet = []; e.warmup.work = b.warmWork; e.warmup.rest = b.warmRest; e.warmup.touched = true; });
+  W(view.wid).exercises.forEach((e) => { e.work = b.work; e.rest = b.rest; e.transition = b.trans; e.prep = b.prep; e.restPerSet = []; e.warmup.work = b.warmWork; e.warmup.rest = b.warmRest; e.warmup.touched = true; });
   DB.settings.lastWarm = Object.assign({ reps: '10' }, DB.settings.lastWarm, { work: b.warmWork, rest: b.warmRest });
   save(); render(); toast('עודכן');
 }
@@ -513,6 +526,7 @@ function vExercise() {
       <div class="set-line"><div class="lab">זמן עבודה לסט<small>0 = עצירה ידנית</small></div>${stepper('exWork', null, e.work ? mmss(e.work) : 'ידני')}</div>
       <div class="set-line"><div class="lab">הפסקה בין סטים</div>${stepper('exRest', null, mmss(e.rest))}</div>
       <div class="set-line"><div class="lab">הפסקה אחרי התרגיל<small>מעבר לתרגיל הבא</small></div>${stepper('exTrans', null, mmss(e.transition))}</div>
+      <div class="set-line"><div class="lab">להתכונן לסט<small>אחרי כל הפסקה · 0 = כבוי</small></div>${stepper('exPrep', null, prepFor(e) ? mmss(prepFor(e)) : 'כבוי')}</div>
     </div>
     ${e.sets > 1 ? `<div class="sec">הפסקה מותאמת לכל סט</div><div class="card">${perSet}
       ${e.restPerSet.some((x) => x != null) ? `<button class="btn ghost full sm" onclick="exSet('restPerSet',[])">אפס להפסקה הרגילה</button>` : ''}</div>` : ''}
@@ -543,6 +557,7 @@ function exWarm(k, v, quiet) {
 function exSets(d) { const e = curEx(); e.sets = Math.min(10, Math.max(1, e.sets + d)); e.restPerSet = e.restPerSet.slice(0, e.sets - 1); save(); render(); }
 function exWork(d) { const e = curEx(); e.work = Math.max(0, e.work + d * 5); save(); render(); }
 function exRest(d) { const e = curEx(); e.rest = Math.max(0, e.rest + d * 15); save(); render(); }
+function exPrep(d) { const e = curEx(); e.prep = Math.max(0, prepFor(e) + d * 5); save(); render(); }
 function exTrans(d) { const e = curEx(); e.transition = Math.max(0, e.transition + d * 15); save(); render(); }
 function exRestSet(s, d) {
   const e = curEx(); const v = Math.max(0, restFor(e, s) + d * 15);
@@ -842,8 +857,10 @@ function drawRun(st) {
   const prog = S.plan.map((q, i) => `<i class="${q.kind === 'rest' ? 'r' : 'w'} ${i < st.idx ? 'done' : ''} ${i === st.idx ? 'cur' : ''}"></i>`).join('');
   let body = '';
   if (isRest) {
-    const prevI = st.idx - 1;
-    const nextI = st.idx + 1;
+    let prevI = st.idx - 1;
+    while (prevI > 0 && S.plan[prevI] && S.plan[prevI].kind === 'rest') prevI--; // "get ready" phase: log the set before the rest
+    let nextI = st.idx + 1;
+    while (S.plan[nextI] && S.plan[nextI].kind === 'rest') nextI++; // skip the "get ready" phase to show the coming set
     const log = ensureLog(prevI);
     const np = S.plan[nextI];
     if (log) body += logCard(prevI, log, 'איך היה ' + S.plan[prevI].label + '?');

@@ -826,8 +826,15 @@ public class TimerService extends Service {
             if (!running || idx < 1 || idx >= plan.length()) return -1;
             JSONObject cur = plan.optJSONObject(idx), prev = plan.optJSONObject(idx - 1);
             if (cur == null || prev == null) return -1;
-            if (!"rest".equals(cur.optString("kind")) || "rest".equals(prev.optString("kind"))) return -1;
-            return idx - 1;
+            if (!"rest".equals(cur.optString("kind"))) return -1;
+            int j = idx - 1; // skip back over the rest before a "get ready" phase, to the set that ended
+            while (j >= 0) {
+                JSONObject q = plan.optJSONObject(j);
+                if (q == null) return -1;
+                if (!"rest".equals(q.optString("kind"))) return j;
+                j--;
+            }
+            return -1;
         }
     }
 
