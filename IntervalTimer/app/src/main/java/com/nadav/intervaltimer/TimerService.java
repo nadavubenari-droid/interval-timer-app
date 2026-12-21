@@ -74,7 +74,7 @@ public class TimerService extends Service {
     private static boolean ringing = false;
     private static long ringStart;
     private static final long MAX_RING = 10 * 60 * 1000L;
-    private static final long RING_MS = 15000L; // longest an end-of-timer sound plays before the next timer starts by itself
+    private static final long RING_MS = 10000L; // longest an end-of-timer sound plays before the next timer starts by itself
     private static final long FADE_MS = 5000L;  // volume fades out over the last FADE_MS of it
     private static final long PREP_RING_MS = 5000L; // how long the end sound of a "get ready" timer plays before the set starts
     private static long phaseStart, phaseDur, pausedAccum, pauseStart;
