@@ -301,6 +301,7 @@ let S = null; // active session (persisted)
 function saveSession() { store.set('it.session', S ? JSON.stringify(S) : null); }
 function loadSession() { try { S = JSON.parse(store.get('it.session')); } catch (e) { S = null; } }
 
+function workFor(ex) { return ex.work > 0 && ex.long ? ex.work + (ex.longAdd != null ? ex.longAdd : 15) : ex.work; } // a "long exercise" gets extra seconds on its work timer
 function prepFor(ex) { return ex.prep != null ? ex.prep : 10; } // "get ready" seconds before each set (0 = off)
 function restFor(ex, s) { const v = ex.restPerSet && ex.restPerSet[s]; return v != null ? v : ex.rest; }
 
@@ -314,7 +315,7 @@ function buildPlan(w) {
       ph.push({ kind: 'rest', ex: i, set: -1, title: ex.name, label: 'הפסקה', dur: ex.warmup.rest });
     }
     for (let s = 0; s < ex.sets; s++) {
-      ph.push({ kind: 'work', ex: i, set: s, title: ex.name, label: 'סט ' + ordM(s + 1) + (s === ex.sets - 1 ? ' ואחרון' : ''), lastSet: s === ex.sets - 1, dur: ex.work });
+      ph.push({ kind: 'work', ex: i, set: s, title: ex.name, label: 'סט ' + ordM(s + 1) + (s === ex.sets - 1 ? ' ואחרון' : ''), lastSet: s === ex.sets - 1, dur: workFor(ex) });
       if (s < ex.sets - 1) ph.push({ kind: 'rest', ex: i, set: s, title: ex.name, label: 'הפסקה ' + ordF(s + 1), dur: restFor(ex, s) });
       else if (!last) ph.push({ kind: 'rest', ex: i, set: s, trans: true, title: next.name, label: 'הפסקה', next: next.name, dur: ex.transition }); // the rest between exercises belongs to the next exercise
     }
@@ -445,7 +446,7 @@ function vEdit() {
       <i class="dot" style="background:${e.color}"></i>
       <button class="grow" style="text-align:right;min-width:0" onclick="go('exercise',{wid:'${w.id}',eid:'${e.id}'})">
         <div class="t">${esc(e.name)}</div>
-        <div class="s"><span class="num">${e.sets} × ${esc(e.reps)}</span> · עבודה ${mmss(e.work)} · הפסקה ${mmss(e.rest)}${prepFor(e) ? ' · התכוננות ' + mmss(prepFor(e)) : ''}${e.warmup.on ? ' · חימום' : ''}</div>
+        <div class="s"><span class="num">${e.sets} × ${esc(e.reps)}</span> · עבודה ${mmss(workFor(e))}${e.long ? ' (ארוך)' : ''} · הפסקה ${mmss(e.rest)}${prepFor(e) ? ' · התכוננות ' + mmss(prepFor(e)) : ''}${e.warmup.on ? ' · חימום' : ''}</div>
       </button>
       <button class="mini" onclick="moveEx(${i},-1)">${ICON.up}</button>
       <button class="mini" onclick="moveEx(${i},1)">${ICON.down}</button>
@@ -524,6 +525,8 @@ function vExercise() {
       <div class="set-line"><div class="lab">סטים</div>${stepper('exSets', e.sets)}</div>
       <div class="set-line"><div class="lab">טווח חזרות</div><div class="step"><input class="v num" value="${esc(e.reps)}" oninput="exSet('reps',this.value,true)"></div></div>
       <div class="set-line"><div class="lab">זמן עבודה לסט<small>0 = עצירה ידנית</small></div>${stepper('exWork', null, e.work ? mmss(e.work) : 'ידני')}</div>
+      <div class="set-line"><div class="lab">תרגיל ארוך<small>מוסיף זמן לטיימר העבודה של התרגיל הזה</small></div>${sw(!!e.long, "exSet('long',!curEx().long)")}</div>
+      ${e.long ? `<div class="set-line"><div class="lab">זמן להוסיף<small>סה״כ ${e.work ? mmss(workFor(e)) : 'ידני'}</small></div>${stepper('exLongAdd', null, '+' + mmss(e.longAdd != null ? e.longAdd : 15))}</div>` : ''}
       <div class="set-line"><div class="lab">הפסקה בין סטים</div>${stepper('exRest', null, mmss(e.rest))}</div>
       <div class="set-line"><div class="lab">הפסקה אחרי התרגיל<small>מעבר לתרגיל הבא</small></div>${stepper('exTrans', null, mmss(e.transition))}</div>
       <div class="set-line"><div class="lab">להתכונן לסט<small>אחרי כל הפסקה · 0 = כבוי</small></div>${stepper('exPrep', null, prepFor(e) ? mmss(prepFor(e)) : 'כבוי')}</div>
@@ -557,6 +560,7 @@ function exWarm(k, v, quiet) {
 function exSets(d) { const e = curEx(); e.sets = Math.min(10, Math.max(1, e.sets + d)); e.restPerSet = e.restPerSet.slice(0, e.sets - 1); save(); render(); }
 function exWork(d) { const e = curEx(); e.work = Math.max(0, e.work + d * 5); save(); render(); }
 function exRest(d) { const e = curEx(); e.rest = Math.max(0, e.rest + d * 15); save(); render(); }
+function exLongAdd(d) { const e = curEx(); e.longAdd = Math.max(5, (e.longAdd != null ? e.longAdd : 15) + d * 5); save(); render(); }
 function exPrep(d) { const e = curEx(); e.prep = Math.max(0, prepFor(e) + d * 5); save(); render(); }
 function exTrans(d) { const e = curEx(); e.transition = Math.max(0, e.transition + d * 15); save(); render(); }
 function exRestSet(s, d) {
