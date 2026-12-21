@@ -779,7 +779,7 @@ public class TimerService extends Service {
         boolean liveText = setting("liveSeconds", true);
         String cur = (rg ? "\u23F0 " : p ? "\u23F8 " : "") + (liveText ? time + " " : "") + label;
         String head = RLM + cur;
-        String text = rg ? title + DOT + getString(R.string.press_next) : p ? title + DOT + getString(R.string.paused) : title;
+        String text = p ? title + DOT + getString(R.string.paused) : title;
         if (logged != null) text = text + DOT + logged;
 
         Notification.Builder b = new Notification.Builder(this, CH_LIVE)
@@ -790,8 +790,7 @@ public class TimerService extends Service {
                 .setOnlyAlertOnce(true)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setCategory(Notification.CATEGORY_PROGRESS)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
-                .setContentIntent(openPi());
+                .setVisibility(Notification.VISIBILITY_PUBLIC); // not clickable: no content intent
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
         // At most one button. Ringing -> "Next" only; rest -> "Log set"; manual set -> "Done".
@@ -800,13 +799,11 @@ public class TimerService extends Service {
             String btn = null;
             PendingIntent btnPi = null;
             if (p) { btn = getString(R.string.resume); btnPi = svcPi(A_TOGGLE, 1); } // paused: card / button resume the workout
-            else if (rg) { btn = getString(R.string.next); btnPi = svcPi(A_SKIP, 2); }
             else if (logTarget >= 0) { btn = getString(R.string.log_set); btnPi = logPi(logTarget); }
             else if (dur <= 0) { btn = getString(R.string.done_set); btnPi = svcPi(A_SKIP, 2); }
             if (btn != null) {
                 b.addAction(new Notification.Action.Builder(
                         Icon.createWithResource(this, R.drawable.ic_stat), btn, btnPi).build());
-                b.setContentIntent(btnPi);
             }
         }
 
@@ -830,8 +827,7 @@ public class TimerService extends Service {
         // HyperOS draws this as a real filled button in the island card (bigger, visible tap area)
         String btnKey = null, btnTitle = null;
         PendingIntent btnPi = null;
-        if (!p && rg) { btnKey = "miui.focus.action_next"; btnTitle = getString(R.string.next); btnPi = svcPi(A_SKIP, 2); }
-        else if (!p && logTarget >= 0) { btnKey = "miui.focus.action_log"; btnTitle = getString(R.string.log_set); btnPi = logPi(logTarget); }
+        // the expanded island is only a label: no buttons, not clickable
         if (live) ex.putString("miui.focus.param", focusJson(title, (rg ? "\u23F0 " : p ? "\u23F8 " : "") + label, next, time, crit, head, btnKey, btnTitle));
         if (btnKey != null) {
             Bundle acts = new Bundle();
@@ -1078,8 +1074,7 @@ public class TimerService extends Service {
                     .put("aodPic", "miui.focus.pic_island")
                     .put("baseInfo", new JSONObject()
                             .put("type", 2)
-                            .put("title", head)
-                            .put("content", title))
+                            .put("title", RLM + label))
                     .put("param_island", island);
             if (btnKey != null) {
                 JSONObject act = new JSONObject()
