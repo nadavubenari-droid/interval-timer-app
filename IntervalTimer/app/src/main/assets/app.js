@@ -634,7 +634,7 @@ function doStart(startIdx) {
   const plan = buildPlan(w);
   S = { wid: w.id, name: w.name, ex: clone(w.exercises), plan, kg, logs: {}, start: Date.now(), startIdx: startIdx || 0 };
   saveSession();
-  const nplan = JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind, set: p.set, kg: p.kind === 'rest' ? null : plannedKg(p), reps: p.kind === 'rest' ? null : String(targetReps(p)) })));
+  const nplan = JSON.stringify(plan.map((p) => ({ title: p.title, label: p.label, dur: p.dur, kind: p.kind, prep: !!p.prep, set: p.set, kg: p.kind === 'rest' ? null : plannedKg(p), reps: p.kind === 'rest' ? null : String(targetReps(p)) })));
   if (N.startAt) N.startAt(nplan, startIdx || 0); else N.start(nplan);
   N.keepScreenOn(true);
   setTimeout(() => go('run'), 120);

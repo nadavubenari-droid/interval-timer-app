@@ -74,6 +74,7 @@ public class TimerService extends Service {
     private static boolean ringing = false;
     private static long ringStart;
     private static final long MAX_RING = 10 * 60 * 1000L;
+    private static final long PREP_RING_MS = 5000L; // how long the end sound of a "get ready" timer plays before the set starts
     private static long phaseStart, phaseDur, pausedAccum, pauseStart;
     private static long[] recStart = new long[0], recEnd = new long[0], recPaused = new long[0];
     /** reps / RIR typed into the notification during a rest: { "phaseIdx": {"reps":8,"rir":2,"t":ms} } */
@@ -345,6 +346,16 @@ public class TimerService extends Service {
             if (paused) {
                 // paused: no time limit, waits until "back to workout" in the app
             } else if (phaseDur > 0) {
+                if (ringing) {
+                    // "get ready" phase: ring for 5 seconds, then go straight on to the set without a tap
+                    JSONObject cur = plan.optJSONObject(idx);
+                    if (cur != null && cur.optBoolean("prep") && now - ringStart >= PREP_RING_MS) {
+                        stopRing();
+                        endPhase(true);
+                        releaseFocusSoon(250);
+                        return;
+                    }
+                }
                 long rem = phaseDur - elapsed(now);
                 if (rem <= 0 && !ringing) {
                     if (setting("ringLoop", true)) {
