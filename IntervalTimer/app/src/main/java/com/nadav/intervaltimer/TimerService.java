@@ -235,7 +235,11 @@ public class TimerService extends Service {
     private void playRingSound(String kind) {
         JSONObject cur = plan.optJSONObject(idx);
         if (cur != null && cur.optBoolean("prep")) {
-            Sound.startRaw(this, R.raw.prep_end);
+            Sound.startRaw(this, R.raw.prep_end, false);
+            return;
+        }
+        if (cur != null && !"rest".equals(cur.optString("kind"))) { // end of a set (or warm-up): bundled sound, repeats until the ring limit
+            Sound.startRaw(this, R.raw.set_end, true);
             return;
         }
         String k = "rest".equals(kind) ? "Rest" : "Work";

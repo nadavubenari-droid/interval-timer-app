@@ -73,7 +73,7 @@ public final class Sound {
     }
 
     /** Plays a bundled sound (res/raw) once, as the "ring"; stopLoop() stops it. Call on the main thread. */
-    public static void startRaw(Context c, int resId) {
+    public static void startRaw(Context c, int resId, boolean loop) {
         stopLoop();
         try {
             MediaPlayer mp = new MediaPlayer();
@@ -81,7 +81,7 @@ public final class Sound {
             android.content.res.AssetFileDescriptor fd = c.getResources().openRawResourceFd(resId);
             mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
             fd.close();
-            mp.setLooping(false);
+            mp.setLooping(loop);
             mp.prepare();
             mp.start();
             loopPlayer = mp;
