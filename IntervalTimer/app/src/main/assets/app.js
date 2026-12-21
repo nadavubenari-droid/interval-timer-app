@@ -328,9 +328,9 @@ function buildPlan(w) {
   const out = [];
   ph.forEach((p) => {
     const prev = out[out.length - 1];
-    if (p.kind !== 'rest' && prev && prev.kind === 'rest') {
+    if (p.kind !== 'rest' && ((prev && prev.kind === 'rest') || !prev)) {
       const d = prepFor(w.exercises[p.ex]);
-      if (d > 0) out.push({ kind: 'rest', prep: true, ex: p.ex, set: p.set, title: p.title, label: 'להתכונן לסט', dur: d });
+      if (d > 0) out.push({ kind: 'rest', prep: true, ex: p.ex, set: p.set, title: p.title, label: prev ? 'להתכונן לסט' : 'להתכונן לסט הראשון', dur: d }); // the very first one opens the workout
     }
     out.push(p);
   });
