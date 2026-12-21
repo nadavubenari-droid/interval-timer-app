@@ -229,6 +229,17 @@ public class TimerService extends Service {
         Sound.stopLoop();
     }
 
+    /** must hold L — the "get ready" timer has its own bundled sound (about 5 s); everything else uses the chosen sound */
+    private void playRingSound(String kind) {
+        JSONObject cur = plan.optJSONObject(idx);
+        if (cur != null && cur.optBoolean("prep")) {
+            Sound.startRaw(this, R.raw.prep_end);
+            return;
+        }
+        String k = "rest".equals(kind) ? "Rest" : "Work";
+        Sound.startLoop(this, settingStr("sound" + k, "beep"), settingStr("uri" + k, ""));
+    }
+
     /** must hold L */
     private void startRing(String kind) {
         ringing = true;
@@ -236,8 +247,7 @@ public class TimerService extends Service {
         ringKind = kind;
         requestFocus();
         h.removeCallbacks(abandonFocus); // keep music paused while ringing
-        String k = "rest".equals(kind) ? "Rest" : "Work";
-        Sound.startLoop(this, settingStr("sound" + k, "beep"), settingStr("uri" + k, ""));
+        playRingSound(kind);
         h.removeCallbacks(ringLoop);
         h.post(ringLoop);
         lastNotifKey = Long.MIN_VALUE;
@@ -706,8 +716,7 @@ public class TimerService extends Service {
                 ringKind = restoredRingKind;
                 requestFocus();
                 h.removeCallbacks(abandonFocus);
-                String k = "rest".equals(ringKind) ? "Rest" : "Work";
-                Sound.startLoop(this, settingStr("sound" + k, "beep"), settingStr("uri" + k, ""));
+                playRingSound(ringKind);
                 h.removeCallbacks(ringLoop);
                 h.post(ringLoop);
             }

@@ -63,6 +63,24 @@ public final class Sound {
         }
     }
 
+    /** Plays a bundled sound (res/raw) once, as the "ring"; stopLoop() stops it. Call on the main thread. */
+    public static void startRaw(Context c, int resId) {
+        stopLoop();
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(attrs());
+            android.content.res.AssetFileDescriptor fd = c.getResources().openRawResourceFd(resId);
+            mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+            fd.close();
+            mp.setLooping(false);
+            mp.prepare();
+            mp.start();
+            loopPlayer = mp;
+        } catch (Exception e) {
+            startLoop(c, "beep", "");
+        }
+    }
+
     public static void stopLoop() {
         AudioTrack t = loopTrack;
         loopTrack = null;
