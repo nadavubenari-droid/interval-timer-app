@@ -782,6 +782,7 @@ public class TimerService extends Service {
         String text = p ? title + DOT + getString(R.string.paused) : title;
         if (logged != null) text = text + DOT + logged;
 
+        final boolean tapLog = !p && logTarget >= 0;
         Notification.Builder b = new Notification.Builder(this, CH_LIVE)
                 .setSmallIcon(R.drawable.ic_stat)
                 .setContentTitle(head)
@@ -790,7 +791,8 @@ public class TimerService extends Service {
                 .setOnlyAlertOnce(true)
                 .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
                 .setCategory(Notification.CATEGORY_PROGRESS)
-                .setVisibility(Notification.VISIBILITY_PUBLIC); // not clickable: no content intent
+                .setVisibility(Notification.VISIBILITY_PUBLIC);
+        if (tapLog) b.setContentIntent(logPi(logTarget)); // tapping anywhere on the card = log set; otherwise not clickable
         // Buttons: pause / back-to-workout live only in the app. "Next" only once the timer has ended
         // (ringing), or for a set with no timer (manual) where it means "done".
         // At most one button. Ringing -> "Next" only; rest -> "Log set"; manual set -> "Done".
@@ -827,7 +829,8 @@ public class TimerService extends Service {
         // HyperOS draws this as a real filled button in the island card (bigger, visible tap area)
         String btnKey = null, btnTitle = null;
         PendingIntent btnPi = null;
-        // the expanded island is only a label: no buttons, not clickable
+        // the expanded island is only a label and not clickable - except during a rest, where the whole card is the "log set" button
+        if (!p && logTarget >= 0) { btnKey = "miui.focus.action_log"; btnTitle = getString(R.string.log_set); btnPi = logPi(logTarget); }
         if (live) ex.putString("miui.focus.param", focusJson(title, (rg ? "\u23F0 " : p ? "\u23F8 " : "") + label, next, time, crit, head, btnKey, btnTitle));
         if (btnKey != null) {
             Bundle acts = new Bundle();
